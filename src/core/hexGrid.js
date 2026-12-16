@@ -430,7 +430,8 @@ function markShoreIncomeFromLand(tiles, maxD = 3) {
 }
 
 export class HexGrid {
-    constructor(radius, hexSize, style = 'pangaea', playerCount = 4) {
+    constructor(radius, hexSize, style = 'pangaea', playerCount = 4, seed = null) {
+        if (isRealWorldMap(style)) radius = parseTemplate(REAL_WORLD_MAPS[style].rows).naturalRadius;
         this.radius = radius;
         this.hexSize = hexSize;
         this.tiles = new Map();
@@ -440,7 +441,7 @@ export class HexGrid {
         s ^= ((playerCount | 0) * 0x9e3779b1) | 0;
         s ^= ((radius | 0) * 0x6a09e667) | 0;
         s ^= (Math.random() * 0x1fffffff) | 0;
-        this.seed = s | 0;
+        this.seed = (seed ?? s) | 0;
         this.islands = [];
         this.generate(radius, style, playerCount);
     }
@@ -479,7 +480,9 @@ export class HexGrid {
             if (isRealWorldMap(style)) {
                 carveFromTemplate(this.tiles, REAL_WORLD_MAPS[style]);
             } else {
-                switch (style) {
+                // A failed procedural roll must never become a partial match.
+                const generationStyle = attempt === maxAttempts - 1 ? 'pangaea' : style;
+                switch (generationStyle) {
                     case 'continents':
                         carveContinents(this.tiles, radius, rng, playerCount);
                         break;
@@ -501,30 +504,13 @@ export class HexGrid {
 
             this.islands = computeIslands(this.tiles);
 
-            if (isRealWorldMap(style)) {
-                assignTerrain(this.tiles, rng, radius);
-                break;
-            }
-
-            if (this.islands.length > 0 && this.islands[0].length >= 12) {
-                assignTerrain(this.tiles, rng, radius);
-                break;
-            }
-
-            if (attempt === maxAttempts - 1) {
-                for (const tile of this.tiles.values()) {
-                    tile.buildable = true;
-                }
-                carvePangaea(this.tiles, radius, rng);
-                this.islands = computeIslands(this.tiles);
-                assignTerrain(this.tiles, rng, radius);
-            }
+            this.landTileCount = this.islands.reduce((n, island) => n + island.length, 0);
+            assignTerrain(this.tiles, rng, radius);
+            this.starts = this._planStarts(playerCount);
+            if (this.starts.length === playerCount) return;
+            if (isRealWorldMap(style)) break;
         }
-
-        this.landTileCount = 0;
-        for (const tile of this.tiles.values()) {
-            if (tile.buildable) this.landTileCount++;
-        }
+        throw new Error('No valid starting positions for this map and player count.');
     }
 
     /** Buildable land hexes under a Government influence disk (axial radius) — used to pick spawn centers. */
@@ -565,106 +551,54 @@ export class HexGrid {
     }
 
     findSpawnPoints(playerCount) {
-        if (this.islands.length === 0 || playerCount <= 0) return [];
+        return playerCount === this.starts.length ? this.starts : this._planStarts(playerCount);
+    }
 
-        // Assign players round-robin across islands large enough to host them
-        const usableIslands = this.islands.filter((isl) => isl.length >= 12);
-        if (usableIslands.length === 0) return [];
-
-        // Must match `Game.start` free Government — G3, max tier (`sumG3SoloDiskGoldValue` / `countBuildableInGovDisk`).
-
-        const islandMaxGovValue = new Map();
-        for (const isl of usableIslands) {
-            let m = 0;
-            for (const key of isl) {
-                const t = this.tiles.get(key);
-                if (!t || !t.buildable || !this.hasBuildableEmptyNeighborForStarterMf(t)) continue;
-                const d = this.sumG3SoloDiskGoldValue(t, GAME_CONFIG.STARTER_GOV_LEVEL);
-                if (d > m) m = d;
-            }
-            islandMaxGovValue.set(isl, m);
+    _planStarts(playerCount) {
+        // Reserve both tiles before mutating ownership. At distance >= 3, even
+        // adjacent factories from different capitals cannot overlap.
+        const level = GAME_CONFIG.STARTER_GOV_LEVEL;
+        const radius = UNIT_STATS.G.levels[level].radius;
+        const candidates = [];
+        for (const tile of this.tiles.values()) {
+            if (!tile.buildable) continue;
+            const factory = new Hex(tile.q, tile.r).getNeighbors().find((h) => this.getTile(h.q, h.r)?.buildable);
+            if (!factory) continue;
+            // No capital may control the lowest selectable Domination goal by itself.
+            if (
+                this.landTileCount <= 2 * (1 + 3 * radius * (radius + 1)) &&
+                this.countBuildableInGovDisk(tile, radius) * 2 >= this.landTileCount
+            )
+                continue;
+            candidates.push({ tile, factory, income: this.sumG3SoloDiskGoldValue(tile, level), distance: Infinity });
         }
-        // Round-robin uses island order: put the best G3 economic potential landmasses first for fairer splits.
-        usableIslands.sort((a, b) => islandMaxGovValue.get(b) - islandMaxGovValue.get(a) || b.length - a.length);
-
-        // Vary the "first spawn" bias so games don't all anchor the same way vs map center
-        const rot = ((this.seed >>> 0) % 6283) / 1000;
-        const refD = this.radius * (0.22 + ((this.seed >>> 8) % 17) * 0.01);
-        const firstSpawnBias = { q: Math.round(Math.cos(rot) * refD), r: Math.round(Math.sin(rot) * refD) };
-
-        const assignments = usableIslands.map(() => []);
-        for (let i = 0; i < playerCount; i++) {
-            assignments[i % usableIslands.length].push(i);
-        }
-
-        // Index i matches `Game.start` (0 = first player / human). Result must be parallel to `spawnPoints[i]`.
-        const out = new Array(playerCount).fill(null);
-
-        // Player 0: best G3 spawn over the map — max banded Gov gold on land+shore in the L3 influence disk, with
-        // a buildable empty neighbor (required for the free mf1). Tie-break: farther from seed bias (spread).
-        let p0Tile = null;
-        let p0GovScore = -1;
-        let p0BiasD = -1;
-        for (const isl of usableIslands) {
-            for (const key of isl) {
-                const tile = this.tiles.get(key);
-                if (!tile || !tile.buildable || !this.hasBuildableEmptyNeighborForStarterMf(tile)) continue;
-                const govValue = this.sumG3SoloDiskGoldValue(tile, GAME_CONFIG.STARTER_GOV_LEVEL);
-                const dBias = Hex.distance(firstSpawnBias, tile);
-                if (govValue > p0GovScore || (govValue === p0GovScore && dBias > p0BiasD)) {
-                    p0GovScore = govValue;
-                    p0BiasD = dBias;
-                    p0Tile = tile;
+        const starts = [];
+        const rng = mulberry32(this.seed);
+        // Favor full income disks, but avoid placing a player beside a rival
+        // just to gain a fraction of a gold per second.
+        while (starts.length < playerCount) {
+            let best = null,
+                bestScore = -Infinity;
+            for (const candidate of candidates) {
+                if (candidate.distance < 3) continue;
+                const spacing = Math.min(1, candidate.distance / (radius * 2 + 1));
+                const score = candidate.income * (0.25 + 0.75 * spacing) + rng() * 0.001;
+                if (score > bestScore) {
+                    bestScore = score;
+                    best = candidate;
                 }
             }
+            if (!best) return [];
+            const { tile, factory } = best;
+            starts.push({ q: tile.q, r: tile.r, factory });
+            for (const c of candidates) c.distance = Math.min(c.distance, Hex.distance(c.tile, tile));
         }
-        if (p0Tile) {
-            out[0] = { q: p0Tile.q, r: p0Tile.r };
+        // The first (richest) pick must not systematically go to the human.
+        for (let i = starts.length - 1; i > 0; i--) {
+            const j = Math.floor(rng() * (i + 1));
+            [starts[i], starts[j]] = [starts[j], starts[i]];
         }
-
-        for (let iIdx = 0; iIdx < usableIslands.length; iIdx++) {
-            const playerIndices = assignments[iIdx];
-            if (playerIndices.length === 0) continue;
-            const island = usableIslands[iIdx];
-
-            for (let p = 0; p < playerIndices.length; p++) {
-                const playerIndex = playerIndices[p];
-                if (out[playerIndex]) continue;
-
-                let bestTile = null;
-                let bestGovScore = -1;
-                let bestMinDist = -1;
-
-                for (const key of island) {
-                    const tile = this.tiles.get(key);
-                    if (!tile || !tile.buildable || !this.hasBuildableEmptyNeighborForStarterMf(tile)) continue;
-
-                    const govValue = this.sumG3SoloDiskGoldValue(tile, GAME_CONFIG.STARTER_GOV_LEVEL);
-
-                    let minDist = Infinity;
-                    for (let o = 0; o < playerCount; o++) {
-                        if (!out[o]) continue;
-                        const d = Hex.distance(tile, out[o]);
-                        if (d < minDist) minDist = d;
-                    }
-                    if (!out.some(Boolean)) {
-                        minDist = Hex.distance(firstSpawnBias, tile);
-                    }
-
-                    if (govValue > bestGovScore || (govValue === bestGovScore && minDist > bestMinDist)) {
-                        bestGovScore = govValue;
-                        bestMinDist = minDist;
-                        bestTile = tile;
-                    }
-                }
-
-                if (bestTile) {
-                    out[playerIndex] = { q: bestTile.q, r: bestTile.r };
-                }
-            }
-        }
-
-        return out;
+        return starts;
     }
 
     hexToPixel(q, r) {

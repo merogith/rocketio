@@ -673,29 +673,25 @@ export class Game {
             this.metPlayers[i] = new Set();
         }
 
-        const spawnPoints = this.grid.findSpawnPoints
-            ? this.grid.findSpawnPoints(playerCount)
-            : this._fallbackSpawns(playerCount);
-
-        this.players.forEach((p, i) => {
-            const sp = spawnPoints[i];
-            if (!sp) return;
-            let tile = this.grid.getTile(sp.q, sp.r);
-            if (!tile || !tile.buildable) {
-                tile = this._findNearestBuildable(sp.q, sp.r);
-            }
-            if (tile) {
-                tile.owner = p.id;
-                this.buildStructure(tile, 'G', p.id, GAME_CONFIG.STARTER_GOV_LEVEL, true);
-                const neighbor = new Hex(tile.q, tile.r)
-                    .getNeighbors()
-                    .map((h) => this.grid.getTile(h.q, h.r))
-                    .find((t) => t && t.buildable && !t.structure);
-                if (neighbor) {
-                    neighbor.owner = p.id;
-                    this.buildStructure(neighbor, 'MF', p.id, 0, true, true);
-                }
-            }
+        const starts = this.grid.findSpawnPoints(playerCount);
+        const reserved = new Set();
+        const pairs = starts.map((start) => [
+            this.grid.getTile(start.q, start.r),
+            this.grid.getTile(start.factory.q, start.factory.r),
+        ]);
+        for (const tile of pairs.flat()) {
+            if (!tile?.buildable || tile.structure || reserved.has(tile))
+                throw new Error('Invalid or occupied starting position');
+            reserved.add(tile);
+        }
+        if (pairs.length !== playerCount) throw new Error('Incomplete starting positions');
+        pairs.forEach(([capital, factory], i) => {
+            const id = i + 1;
+            capital.owner = id;
+            if (!this.buildStructure(capital, 'G', id, GAME_CONFIG.STARTER_GOV_LEVEL, true, true))
+                throw new Error('Capital placement failed');
+            factory.owner = id;
+            if (!this.buildStructure(factory, 'MF', id, 0, true, true)) throw new Error('Factory placement failed');
         });
 
         this.startTime = this.gameTime;
@@ -711,19 +707,6 @@ export class Game {
         return { glyph, initial, colorKey: `PLAYER${playerId}` };
     }
 
-    _fallbackSpawns(playerCount) {
-        const radius = this.grid.radius;
-        const spawns = [];
-        for (let i = 0; i < playerCount; i++) {
-            const angle = (i / playerCount) * Math.PI * 2 + Math.PI / 6;
-            const dist = radius * 0.72;
-            let q = Math.round(Math.cos(angle) * dist);
-            let r = Math.round(Math.sin(angle) * dist);
-            spawns.push({ q, r });
-        }
-        return spawns;
-    }
-
     _landTileCountForVictory() {
         let n = this.grid.landTileCount || 0;
         if (n > 0) return n;
@@ -731,19 +714,6 @@ export class Game {
             if (t.buildable) n++;
         }
         return Math.max(1, n);
-    }
-
-    _findNearestBuildable(q, r) {
-        const maxD = Math.max(60, (this.grid.radius || 20) * 3);
-        for (let d = 0; d < maxD; d++) {
-            for (let dq = -d; dq <= d; dq++) {
-                for (let dr = Math.max(-d, -dq - d); dr <= Math.min(d, -dq + d); dr++) {
-                    const tile = this.grid.getTile(q + dq, r + dr);
-                    if (tile && tile.buildable && !tile.structure) return tile;
-                }
-            }
-        }
-        return null;
     }
 
     // ========================================================================
@@ -773,6 +743,7 @@ export class Game {
     }
 
     tick() {
+        const landCounts = new Array(this.players.length).fill(0);
         const counts = new Array(this.players.length).fill(0);
         const seaCounts = new Array(this.players.length).fill(0);
         const goldRates = new Array(this.players.length).fill(0);
@@ -786,6 +757,7 @@ export class Game {
             const oi = tile.owner - 1;
             if (this._incomeTileEligible(tile)) {
                 counts[oi]++;
+                if (tile.buildable) landCounts[oi]++;
                 let bonus = this._stackedTileGovIncome(tile, govSources);
                 // Port also pays on owned shore-water tiles (not on pure-land tiles).
                 if (!tile.buildable) bonus += this._stackedPortSeaIncome(tile, portSources);
@@ -965,6 +937,7 @@ export class Game {
         }
 
         this.players.forEach((p, i) => {
+            p.landCount = landCounts[i];
             p.tileCount = counts[i];
             p.seaTileCount = seaCounts[i];
             p.goldRate = goldRates[i];
@@ -3355,7 +3328,7 @@ export class Game {
     // ========================================================================
     //  BUILD / DESTROY / DEMOLISH
     // ========================================================================
-    buildStructure(tile, type, ownerId, levelIdx = 0, free = false, isStarterMf = false) {
+    buildStructure(tile, type, ownerId, levelIdx = 0, free = false, isStarter = false) {
         const p = this.players[ownerId - 1];
         if (!p) return false;
         if (tile.contested) return false;
@@ -3484,7 +3457,7 @@ export class Game {
             tile.buildCooldownUntil = 0;
         }
 
-        if (type === 'MF' && isStarterMf) {
+        if (type === 'MF' && isStarter) {
             tile.lastAction = this.gameTime - structInterval - 1;
             tile.buildCooldownStart = 0;
             tile.buildCooldownUntil = 0;
@@ -3503,7 +3476,7 @@ export class Game {
         const buildLabel = type === 'SU' ? tile.structure.displayName || def.name : def.name;
         this.logEvent(ownerId, null, 'build', `Built ${buildLabel}`);
         this._markStructuresDirty();
-        this.updateBorders();
+        if (!isStarter) this.updateBorders();
         return true;
     }
 
@@ -3785,7 +3758,7 @@ export class Game {
             const landCount = this._landTileCountForVictory();
             for (const p of this.players) {
                 if (this.defeated.has(p.id)) continue;
-                if (p.tileCount / landCount >= pct) {
+                if (p.landCount / landCount >= pct) {
                     this.winner = p.id;
                     return;
                 }

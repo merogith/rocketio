@@ -259,6 +259,7 @@ function m1AutoselectBuild() {
     if (!st) return;
     const btn = document.querySelector(`.build-btn[data-type="${st.type}"]`);
     if (btn && selectedBuildType !== st.type) btn.click();
+    btn?.scrollIntoView({ block: 'nearest' });
     // Keep the next teaching target in view even on maps with distant capitals.
     const pos = grid.hexToPixel(st.q, st.r);
     camera.x = -pos.x;
@@ -472,6 +473,12 @@ function initWorld(
     const radius = rwMap ? parseTemplate(rwMap.rows).naturalRadius : getEffectiveMapRadius(mapSize, playerCount);
     grid = new HexGrid(radius, 30, mapStyle, playerCount);
     game = new Game(grid);
+    resetSelection();
+    multiSelected = [];
+    prevSpeedBeforePause = 1;
+    setSpeed(1);
+    infoPanel.classList.add('hidden');
+    buildBtns.forEach((btn) => btn.classList.remove('campaign-locked'));
     game.aiDifficulty = difficulty;
     game.diplomacyEnabled = campaign ? false : Input.getSetting('diplomacyEnabled') !== false;
     syncBuildKeyLabels();
@@ -504,6 +511,8 @@ function initWorld(
                 _objectiveHint: m.objectiveHint,
             };
             applyCampaignScenario(game, grid, m.id);
+            game.combatLog.length = 0;
+            game.lastOwnDamageTile = null;
 
             // Defensive guard: if the scenario somehow left the human player without a Government
             // (e.g. an old/buggy scenario script destroyed the starter without rebuilding),
@@ -536,7 +545,7 @@ function initWorld(
         }
     }
 
-    const p1Start = Array.from(grid.tiles.values()).find((t) => t.owner === 1);
+    const p1Start = Array.from(grid.tiles.values()).find((t) => t.owner === 1 && t.structure?.type === 'G');
     if (p1Start) {
         const pos = grid.hexToPixel(p1Start.q, p1Start.r);
         camera.x = -pos.x;
@@ -632,6 +641,7 @@ wireOptionRow('map-size-row', (v) => {
 });
 wireOptionRow('map-style-row', (v) => {
     selectedMapStyle = v;
+    document.getElementById('map-size-row').parentElement.classList.toggle('hidden', !!getRealWorldMap(v));
 });
 wireOptionRow('difficulty-row', (v) => {
     selectedDifficulty = v;
@@ -1061,7 +1071,8 @@ canvas.addEventListener('mousedown', (e) => {
                         m1AutoselectBuild();
                     }
                 }
-                if (m1c.ok && !Input.getSetting('quickBuild')) resetSelection();
+                if (m1c.ok && !game.campaign?.buildTutorial?.active && !Input.getSetting('quickBuild'))
+                    resetSelection();
                 dragPaintedHexes = new Set();
                 dragPaintWarned = false;
                 if (tile) dragPaintedHexes.add(`${tile.q},${tile.r}`);
@@ -1333,7 +1344,7 @@ function handleInput() {
         const entries = document.getElementById('combat-log-entries');
         const log = document.getElementById('combat-log');
         if (entries && log) {
-            entries.classList.toggle('hidden');
+            document.getElementById('combat-log-toggle').click();
         }
     }
 
@@ -2795,7 +2806,8 @@ function updateCombatLog() {
 }
 
 document.getElementById('combat-log-toggle')?.addEventListener('click', () => {
-    combatLogEntries.classList.toggle('hidden');
+    const hidden = combatLogEntries.classList.toggle('hidden');
+    document.getElementById('combat-log-toggle').textContent = hidden ? '+' : '−';
 });
 
 // ============================================================================
@@ -3093,6 +3105,11 @@ function loop(time) {
             const s = p1.seaTileCount | 0;
             tileEl.innerText = s > 0 ? `${p1.tileCount}+${s}` : String(p1.tileCount);
             tileEl.title = s > 0 ? 'Land + near-shore (economy) + open-sea hexes' : 'Land + near-shore (economy tiles)';
+            if (game.victoryConfig.mode === 'domination') {
+                tileEl.innerText = p1.landCount + '/' + game.grid.landTileCount;
+                tileEl.title =
+                    'Uncontested land / total land. Goal ' + Math.round((game.victoryConfig.param || 0.6) * 100) + '%';
+            }
         }
         missileEl.innerText = p1.missiles;
         goldRateEl.innerText = `+${p1.goldRate.toFixed(1)}/s`;

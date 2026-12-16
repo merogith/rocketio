@@ -103,6 +103,9 @@ export const REAL_WORLD_MAPS = {
 
 /** Parse an ASCII template into a Set of "q,r" land-hex keys (centered on origin). */
 export function parseTemplate(rows) {
+    // A one-cell island on the original diagram should be a playable district.
+    // Expand before converting odd rows to axial coordinates.
+    rows = rows.flatMap((row) => Array(3).fill([...row].map((c) => c.repeat(3)).join('')));
     const H = rows.length;
     const W = rows.reduce((m, s) => Math.max(m, s.length), 0);
     const rMid = Math.floor(H / 2);

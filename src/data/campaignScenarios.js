@@ -356,7 +356,6 @@ function applyMission2(game, grid) {
  * @param {number} missionId
  */
 export function applyCampaignScenario(game, grid, missionId) {
-    console.info('[RocketIO] campaignScenarios build: sig3 / mission', missionId);
     if (missionId === 1) {
         applyMission1(game, grid);
         return;

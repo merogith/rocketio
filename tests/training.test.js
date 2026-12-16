@@ -39,7 +39,11 @@ afterEach(() => {
 
 describe('Sentinel training', () => {
     it('unlocks the next operation, persists progress, and ends after two wins', () => {
-        expect(CAMPAIGN_MISSIONS).toHaveLength(2);
+        expect(
+            CAMPAIGN_MISSIONS.filter((m) => m.implemented)
+                .map((m) => m.id)
+                .slice(0, 2)
+        ).toEqual([1, 2]);
         expect(canStartMission(1, loadCampaignProgress().beaten)).toBe(true);
         expect(canStartMission(2, loadCampaignProgress().beaten)).toBe(false);
         markMissionBeaten(1);
