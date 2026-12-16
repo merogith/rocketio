@@ -524,7 +524,7 @@ export class Game {
 
     getPlayerModsForOwner(ownerId) {
         const p = this.players[ownerId - 1];
-        if (!p) {
+        if (!p || this.training || this.campaign) {
             return {
                 goldMult: 1,
                 effMult: 1,
@@ -605,6 +605,7 @@ export class Game {
         this.playerCount = playerCount;
         this.humanName = humanName;
         const opt = startOptions && typeof startOptions === 'object' ? startOptions : {};
+        this.training = !!opt.training;
         const humanFactionId = opt.humanFactionId != null ? opt.humanFactionId | 0 : 0;
         const humanLeaderIdx = opt.humanLeaderIdx != null ? opt.humanLeaderIdx | 0 : 0;
         this.players = [];
@@ -647,7 +648,7 @@ export class Game {
             const startGold = GAME_CONFIG.STARTING_GOLD + (isAi ? diff.startGoldDelta : 0);
             const factionId = i === this.humanId ? ((humanFactionId % 14) + 14) % 14 : (((i * 3) % 14) + 14) % 14;
             const leaderIdx = i === this.humanId ? ((humanLeaderIdx % 3) + 3) % 3 : i % 3;
-            const m0 = getPlayerMods(factionId, leaderIdx);
+            const m0 = this.training ? { startMissiles: 0 } : getPlayerMods(factionId, leaderIdx);
             this.players.push({
                 id: i,
                 name: i === this.humanId ? humanName : `CPU-${i}`,
@@ -3323,6 +3324,8 @@ export class Game {
         if (!p || this.ended || this.defeated.has(ownerId)) return reject('Match finished');
         if (!tile || this.grid.getTile(tile.q, tile.r) !== tile || !stats || !Number.isInteger(levelIdx))
             return reject('Invalid site or unit');
+        if (!free && (this.training || this.campaign) && (type === 'SU' || isFactionUnit(type)))
+            return reject('National units are available in skirmish');
         if (!free && isFactionUnit(type) && FACTION_UNIT_STATS[type].factionCode !== getFaction(p.factionId).code)
             return reject('This unit belongs to another nation');
         if (tile.contested) return reject('Tile is contested');
@@ -3675,6 +3678,8 @@ export class Game {
             const epsilon = GAME_CONFIG.CONTESTED_EPSILON;
             const isTied = entries.length >= 2 && bestScore > 0 && (bestScore - secondScore) / bestScore < epsilon;
 
+            // A structure can retain its owner after territorial control has changed.
+            if (this.campaign?.objective) tile.influenceOwner = bestScore > 0 && !isTied ? best : null;
             if (bestScore <= 0) {
                 tile.owner = tile.structure ? tile.owner : null;
                 tile.contested = false;
@@ -3689,6 +3694,7 @@ export class Game {
             }
         }
 
+        this.campaign?.objective?.onBorders();
         if (this._hasFlagships) this._refreshFlagships();
         const bt = this.campaign?.buildTutorial;
         if (bt?.active && Array.isArray(bt.seedHexes)) {
@@ -3710,6 +3716,12 @@ export class Game {
         const mode = this.victoryConfig.mode;
         this._ensureIndex();
 
+        if (this.campaign?.objective) {
+            const result = this.campaign.objective.outcome();
+            if (result === 'win') this.winner = this.humanId;
+            else if (result === 'loss') this.defeated.add(this.humanId);
+            return;
+        }
         // Campaign safety: while a build-tutorial is active the human is mid-setup, possibly
         // between a forced teardown and the rebuild click. Don't let any victory condition fire
         // during that window — it can hand the enemy an instant regime-change win.

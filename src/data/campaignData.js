@@ -1,5 +1,5 @@
 // ============================================================================
-//  SENTINEL TRAINING — two complete operations; fictional story and factions.
+//  SENTINEL TRAINING — three operations with fictional story and factions.
 // ============================================================================
 
 export const FRIEND_SHORT = 'Sentinel Command';
@@ -21,7 +21,7 @@ export const CAMPAIGN_MISSIONS = [
         difficulty: 'easy',
         briefingTitle: 'Op. COLD SPOOL — Live-fire tutorial',
         briefingLines: [
-            `${FRIEND_SHORT}: "Eclipse — welcome to the line. Your **Government** and **Missile Factory** are already up. You have one job today: **shoot the enemy Government**."`,
+            `Mara, Sentinel dispatcher — “Ferry 6 missed its check-in. The Iron Compact has taken over the district exchange. Eclipse, get our channel back.”`,
             'Watch your **op panel** (top-left). It will tell you exactly which button to press and which **pulsing cyan hex** to click. Wrong tile = no build, just try again.',
             'You will place **two Rocket Launchers** on the forward edge of our territory. They will fire on their own. The Iron Compact node will not last long.',
         ],
@@ -29,7 +29,7 @@ export const CAMPAIGN_MISSIONS = [
             'Your **Rocket Launchers** are in range — hold position. They will cycle until the enemy **Government** is rubble.',
         objectiveHint:
             'No more inputs needed. If a launcher dies, press **[{key:build_RL}]** and rebuild on any owned tile in range.',
-        debrief: `${FRIEND_SHORT}: "Node is down. The line cools. Next push is **Bunkerline** — you learn to take a hit."`,
+        debrief: `Mara — “We have a voice on the line. He says he’s at the district post office. Our map puts him in the middle of the lake. Keep the exchange open while I trace him.”`,
         defeat: `${FRIEND_SHORT}: "We lost the district command. Re-run the op when you are ready, Eclipse."`,
     },
     {
@@ -56,8 +56,34 @@ export const CAMPAIGN_MISSIONS = [
             'COUNTER-ATTACK — build **Rocket Launchers (key {key:build_RL})** on forward tiles and destroy the enemy **Government**.',
         objectiveHint:
             'Tip: 2–3 RLs in range = ~6 volleys to kill an L1 Gov. Keep your Missile Factory alive so they stay fed.',
-        debrief: `${FRIEND_SHORT}: "Line held, node down. Training complete, Eclipse. You can now supply an attack, intercept a salvo, and hold a forward line. Your next command is a skirmish of your own."`,
+        debrief: `Ivo — “This is Ferry 6. I can see the post office steps from my deck. I have forty passengers and two landing lamps. Is anyone there?”`,
         defeat: `${FRIEND_SHORT}: "The bunker line caved. Re-deploy when you've got your AAS pattern right."`,
+    },
+    {
+        id: 3,
+        codename: 'NO-SKY',
+        act: 1,
+        implemented: true,
+        freezeEnemyAi: true,
+        mapSize: 'small',
+        mapStyle: 'inland_sea',
+        seed: 3,
+        playerCount: 2,
+        victoryMode: 'harbor',
+        difficulty: 'easy',
+        briefingTitle: 'Op. NO-SKY — The night ferry',
+        briefingLines: [
+            'Ivo — “No air link tonight. Find the two piers by their lamps. I can make either one if you keep a light steady.”',
+            'Build a **Port [{key:build_PT}]** on your cyan coastline. Hold **A or B** with uncontested Port coverage for **30 continuous seconds** before the ferry departs in six minutes. Keep your original Government.',
+            '**A · East bank** — extend your coast with a Barracks, then reach across from a new Port. **B · South bank** — combine two upgraded Ports to outweigh the Compact. Each lamp has its own timer.',
+            'Mara — “Ports reach four, six, then eight hexes as you upgrade. They claim water only. I’ll mark the coast. You choose the route.”',
+        ],
+        objectivePrimary: 'Hold either lamp for **30 seconds** with a Port. Keep your home Government.',
+        objectiveHint:
+            'Hold one lamp. **A** · Extend east with a Barracks. **B** · Overlap two Ports from the south. Port [{key:build_PT}] · Upgrade [{key:upgrade}].',
+        debrief:
+            'Ivo — “All forty passengers are ashore.” Mara — “Then tell me why the district register says zero residents. Someone erased them before the ferry left.”',
+        defeat: 'Mara — “We lost the crossing. Keep the original Government and hold one lamp without interruption. Upgraded Ports reach farther and project more influence.”',
     },
 ];
 

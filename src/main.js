@@ -175,6 +175,14 @@ function hideCampaignQuestPanel() {
 function syncCampaignBuildQuestPanel() {
     if (!game?.campaign || !campaignQuestPrimary) return;
     const c = game.campaign;
+    if (c.objective) {
+        const progress = c.objective.progress();
+        campaignQuestPrimary.innerHTML = campaignLineToHtml(`**${progress}**`);
+        campaignQuestHint.innerHTML = campaignLineToHtml(
+            [c.objective.reset, c.mission.objectiveHint].filter(Boolean).join(' · ')
+        );
+        return;
+    }
     const bt = c.buildTutorial;
     if (bt?.active) {
         const st = bt.steps[bt.step];
@@ -371,7 +379,7 @@ function renderCampaignMissionList() {
     if (tagline)
         tagline.textContent = complete
             ? 'Training complete — replay an operation or command your own skirmish.'
-            : 'Two operations · Supply, interception and the counter-attack · Local progress';
+            : 'Three operations · Supply, interception and sea control · Local progress';
     campaignMissionListEl.innerHTML = '';
     for (const m of CAMPAIGN_MISSIONS) {
         const btn = document.createElement('button');
@@ -473,7 +481,7 @@ function initWorld(
 ) {
     const rwMap = getRealWorldMap(mapStyle);
     const radius = rwMap ? parseTemplate(rwMap.rows).naturalRadius : getEffectiveMapRadius(mapSize, playerCount);
-    grid = new HexGrid(radius, 30, mapStyle, playerCount);
+    grid = new HexGrid(radius, 30, mapStyle, playerCount, getMissionById(campaign?.missionId)?.seed);
     game = new Game(grid);
     resetSelection();
     multiSelected = [];
@@ -496,6 +504,7 @@ function initWorld(
 
     const po = playerOptions && typeof playerOptions === 'object' ? playerOptions : {};
     const startOpt = {
+        training: !!campaign,
         humanFactionId: po.humanFactionId != null ? po.humanFactionId | 0 : 0,
         humanLeaderIdx: po.humanLeaderIdx != null ? po.humanLeaderIdx | 0 : 0,
     };
@@ -548,7 +557,9 @@ function initWorld(
         }
     }
 
-    const p1Start = Array.from(grid.tiles.values()).find((t) => t.owner === 1 && t.structure?.type === 'G');
+    const p1Start =
+        game.campaign?.objective?.focus ??
+        Array.from(grid.tiles.values()).find((t) => t.owner === 1 && t.structure?.type === 'G');
     if (p1Start) {
         const pos = grid.hexToPixel(p1Start.q, p1Start.r);
         camera.x = -pos.x;
@@ -559,7 +570,10 @@ function initWorld(
         const p0 = game.players[0];
         const f0 = getFaction(p0.factionId);
         const l0 = f0.leaders[p0.leaderIdx] || f0.leaders[0];
-        playerLabelEl.textContent = `${p0.name} · ${f0.code} · ${l0.name}`;
+        playerLabelEl.textContent = game.campaign ? `${p0.name} · SENTINEL` : `${p0.name} · ${f0.code} · ${l0.name}`;
+        if (game.campaign) game.players[1].name = 'Iron Compact';
+        for (const element of document.querySelectorAll('#faction-build-group,#national-title,[data-type="SU"]'))
+            element.classList.toggle('hidden', !!game.campaign);
         updateSignatureBuildButton(p0.factionId);
         updateFactionBuildButtons(p0.factionId);
     }
@@ -1614,6 +1628,7 @@ let tooltipTimer = null;
 buildBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
         const type = btn.dataset.type;
+        if (game?.campaign && (type === 'SU' || FACTION_UNIT_STATS[type])) return;
         if (game?.campaign?.buildTutorial?.active) {
             const st = game.campaign.buildTutorial.steps[game.campaign.buildTutorial.step];
             if (st && type !== st.type) {
@@ -2236,7 +2251,7 @@ function selectTile(tile) {
     let facPlayerLine = '';
     {
         const fo = game.players[tile.owner - 1];
-        if (fo) {
+        if (fo && !game.campaign) {
             const f = getFaction(fo.factionId);
             const l = f.leaders[fo.leaderIdx] || f.leaders[0];
             facPlayerLine = `<p class="hint dim">${f.code} — ${l.name} · <span title="Nation + leader modifiers apply to this player">${f.specialName} signature</span></p>`;
@@ -3072,6 +3087,10 @@ function loop(time) {
 
     if (game && !appEl.classList.contains('hidden')) {
         game.update(time, updateAI);
+        if (game.campaign?.objective && game.campaign.lastDisplay !== game.lastTick) {
+            game.campaign.lastDisplay = game.lastTick;
+            syncCampaignBuildQuestPanel();
+        }
         // Training can freeze bots without freezing the economy readout.
         computeSharedAssessment(game);
         renderer.multiSelected = multiSelected;

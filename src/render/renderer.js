@@ -49,6 +49,7 @@ export class Renderer {
         this.drawTargetDragPreview(gameState);
         this.drawHitCallouts(gameState);
         this.drawCampaignBuildTutorialRing(gameState);
+        if (gameState.campaign?.objective) this.drawHarbor(gameState);
         if (this.settings.threatRings) this.drawThreatIndicators(gameState);
 
         ctx.restore();
@@ -1117,6 +1118,54 @@ export class Renderer {
         ctx.lineWidth = 3;
         this.hexPath(sp.x, sp.y, this.grid.hexSize * 1.1 * this.camera.scale);
         ctx.stroke();
+    }
+
+    drawHarbor(game) {
+        const { grid, camera, ctx } = this;
+        const project = (t) => {
+            const p = grid.hexToPixel(t.q, t.r);
+            return camera.worldToScreen(p.x, p.y, this._cw, this._ch);
+        };
+        const size = grid.hexSize * camera.scale;
+        ctx.save();
+        ctx.strokeStyle = '#00e5ff';
+        ctx.lineWidth = 1.6;
+        for (const { tile: t, sx, sy } of this._visibleTiles) {
+            if (t.owner !== 1 || t.structure || t.contested || !game.isCoastalLand(t)) continue;
+            this.hexPath(sx, sy, size * 0.8);
+            ctx.stroke();
+        }
+        for (const lamp of game.campaign.objective.lamps) {
+            const { x, y } = project(lamp);
+            const radius = Math.max(14, size * 0.9);
+            const active = lamp.since !== null;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#061322';
+            ctx.fill();
+            ctx.strokeStyle = active ? '#51ffc1' : '#ffd36a';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.font = 'bold 15px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = ctx.strokeStyle;
+            ctx.fillText(lamp.label, x, y);
+            if (active) {
+                ctx.beginPath();
+                ctx.arc(
+                    x,
+                    y,
+                    radius + 4,
+                    -Math.PI / 2,
+                    Math.PI * 2 * Math.min(1, (game.gameTime - lamp.since) / game.campaign.objective.duration) -
+                        Math.PI / 2
+                );
+                ctx.lineWidth = 4;
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
     }
 
     drawCampaignBuildTutorialRing(gameState) {

@@ -13,11 +13,11 @@ function seededWorld(mission, seed) {
         return seed / 4294967296;
     });
     vi.spyOn(Date, 'now').mockReturnValue(1700000000000);
-    const grid = new HexGrid(getEffectiveMapRadius(mission.mapSize, 2), 30, mission.mapStyle, 2);
+    const grid = new HexGrid(getEffectiveMapRadius(mission.mapSize, 2), 30, mission.mapStyle, 2, mission.seed);
     const game = new Game(grid);
     game.aiDifficulty = mission.difficulty;
     game.diplomacyEnabled = false;
-    game.start(2, 'ECLIPSE', { mode: mission.victoryMode, param: null });
+    game.start(2, 'ECLIPSE', { mode: mission.victoryMode, param: null }, { training: true });
     game.campaign = { missionId: mission.id, mission, freezeEnemyAi: true };
     applyCampaignScenario(game, grid, mission.id);
     return { game, grid };
@@ -38,21 +38,25 @@ afterEach(() => {
 });
 
 describe('Sentinel training', () => {
-    it('unlocks the next operation, persists progress, and ends after two wins', () => {
+    it('unlocks the next operation, persists progress, and ends after three wins', () => {
         expect(
             CAMPAIGN_MISSIONS.filter((m) => m.implemented)
                 .map((m) => m.id)
-                .slice(0, 2)
-        ).toEqual([1, 2]);
+                .slice(0, 3)
+        ).toEqual([1, 2, 3]);
         expect(canStartMission(1, loadCampaignProgress().beaten)).toBe(true);
         expect(canStartMission(2, loadCampaignProgress().beaten)).toBe(false);
         markMissionBeaten(1);
         expect(canStartMission(2, loadCampaignProgress().beaten)).toBe(true);
         expect(getTrainingOutcome(1, true).nextMissionId).toBe(2);
         markMissionBeaten(2);
-        expect(loadCampaignProgress().beaten.slice(1)).toEqual([true, true]);
-        expect(canStartMission(3, loadCampaignProgress().beaten)).toBe(false);
-        expect(getTrainingOutcome(2, true)).toMatchObject({
+        expect(loadCampaignProgress().beaten.slice(1)).toEqual([true, true, false]);
+        expect(canStartMission(3, loadCampaignProgress().beaten)).toBe(true);
+        expect(getTrainingOutcome(2, true).nextMissionId).toBe(3);
+        expect(getTrainingOutcome(3, false).nextMissionId).toBe(3);
+        markMissionBeaten(3);
+        expect(loadCampaignProgress().beaten.slice(1)).toEqual([true, true, true]);
+        expect(getTrainingOutcome(3, true)).toMatchObject({
             title: 'TRAINING COMPLETE',
             action: 'CHOOSE A SKIRMISH',
             nextMissionId: null,
@@ -83,7 +87,7 @@ describe('Sentinel training', () => {
         expect(keyLabel('cycle_minimap_stats')).toBe(']');
     });
 
-    for (const mission of CAMPAIGN_MISSIONS) {
+    for (const mission of CAMPAIGN_MISSIONS.filter((m) => m.tutorialNags)) {
         for (const seed of [42, 7, 2026]) {
             it(`completes ${mission.codename} through guided builds and combat (seed ${seed})`, () => {
                 const { game, grid } = seededWorld(mission, seed);
@@ -121,4 +125,68 @@ describe('Sentinel training', () => {
             }, 15000);
         }
     }
+});
+
+describe('No-Sky', () => {
+    function harbor() {
+        const { game, grid } = seededWorld(CAMPAIGN_MISSIONS[2], 13);
+        const objective = game.campaign.objective;
+        game.update(0);
+        const until = (ms) => {
+            while (game.gameTime < ms && !game.ended) game.update(Math.min(ms, game.gameTime + 1000));
+        };
+        function port(q, r) {
+            const tile = grid.getTile(q, r);
+            expect(game.buildStructure(tile, 'PT', 1)).toBe(true);
+            expect(game.upgradeStructure(tile)).toBe(true);
+            expect(game.upgradeStructure(tile)).toBe(true);
+            return tile;
+        }
+        return { game, grid, objective, port, until };
+    }
+    it('reaches A from the extended eastern bank and wins exactly after 30 seconds', () => {
+        const { game, grid, objective, port, until } = harbor();
+        expect(game.getPlayerModsForOwner(1).goldMult).toBe(1);
+        expect(game.buildStructure(grid.getTile(7, 1), 'USA_ECO', 1)).toBe(false);
+        expect(game.buildStructure(grid.getTile(8, -1), 'PT', 1)).toBe(false);
+        expect(game.buildStructure(grid.getTile(7, 1), 'B', 1)).toBe(true);
+        until(20000);
+        port(8, -1);
+        expect(objective.lamps[0].since).toBe(20000);
+        until(49000);
+        expect(game.ended).toBe(false);
+        expect(objective.progress()).toContain('29/30s');
+        until(50000);
+        expect(game.winner).toBe(1);
+    });
+    it('combines two south bank Ports for B and resets on lost influence even within a tick', () => {
+        const { game, objective, port, until } = harbor();
+        until(60000);
+        port(-4, 8);
+        expect(objective.lamps[1].since).toBeNull();
+        const second = port(-3, 8);
+        expect(objective.lamps[1].since).toBe(60000);
+        until(89000);
+        game.demolishStructure(second, 1);
+        expect(objective.lamps[1].since).toBeNull();
+        expect(objective.reset).toContain('control lost');
+        port(-3, 8);
+        until(90000);
+        expect(game.winner).toBeNull();
+        until(119000);
+        expect(game.winner).toBe(1);
+    });
+    it('requires an intact home and rejects an expired crossing even after the enemy falls', () => {
+        const first = harbor();
+        first.game.demolishStructure(first.grid.getTile(0, 10), 1);
+        first.until(1000);
+        expect(first.game.defeated.has(1)).toBe(true);
+        const retry = harbor();
+        retry.game.destroyStructure(retry.grid.getTile(-10, 0), 1);
+        retry.until(359000);
+        expect(retry.game.ended).toBe(false);
+        retry.until(360000);
+        expect(retry.game.defeated.has(1)).toBe(true);
+        expect(retry.game.winner).toBeNull();
+    }, 15000);
 });

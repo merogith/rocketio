@@ -4,8 +4,8 @@ Run `npm ci`, `npm run format:check`, `npm run lint`, `npm test` and `npm run bu
 
 ## Training and skirmish
 
-1. Start a fresh browser profile at 1280 × 720. Start the guided demo. Try both clicking the highlighted tile directly and pressing the displayed key first. Finish Cold Spool, continue to Bunkerline and finish the counterattack. Confirm that the card palette stays usable with the quest and combat log visible.
-2. Reload the page. Both operations should be available for replay. Check a loss and retry as well. Check the prompts again after changing a key binding.
+1. Start a fresh browser profile at 1280 × 720. Start the guided demo. Try both clicking the highlighted tile directly and pressing the displayed key first. Finish Cold Spool, continue to Bunkerline and finish the counterattack. In No-Sky, try one lamp, lose control during the hold and check the reset reason. Recover and finish before the ferry departs. Confirm that the card palette stays usable with the quest and combat log visible.
+2. Reload the page. All three operations should be available for replay. Check a loss and retry as well. Check the prompts again after changing a key binding.
 3. Start a two-player Regime Change skirmish. Pause, place a building, resume and confirm that the paused time is excluded. Demolish the free Government. The refund is zero. The result should appear after the next rules tick and presentation delay.
 4. Choose **Save skirmish replay** on the result screen. The JSON file contains the map seed, setup, accepted orders, step count and outcome. It omits the commander name. Nothing is uploaded. Use recordings from your own tests on the same game revision.
 
@@ -29,3 +29,11 @@ The verifier stops on an invalid order or changed result. The automated replay t
 The reference openings in `tests/starts.test.js` are medium Pangaea seed 1 and small Inland Sea seed 3. For each, compare both seat assignments with normal difficulty, remove faction income modifiers, and require opening income and available nearby land to be within 5%. Compare coast access too. This is a geometry test. Nation matchups, first contact, bot skill and human win rates still need separate tests.
 
 Random layouts, especially seven-seat island maps, can have much larger income gaps. Keep them out of comparative balance trials. Human onboarding, progression and network sessions need distinct playtest records.
+
+## Offline recovery
+
+1. Install the production build on localhost or HTTPS. Wait for **Available offline**. Close the browser, stop the server, disconnect and reopen the same URL with the same profile.
+2. Complete all three operations, reload, finish a skirmish and save its replay. No font or art requests should leave the game origin.
+3. Block storage writes. Check the warning, rebind a key and finish an operation. The next one must remain unlocked in the same tab.
+4. Test an update with a missing or altered asset. The previous installation must still open offline. Test a valid update, keep the current match running and close all game tabs. Check the new build on the next visit.
+5. Extract the standalone package on a machine with Python 3.9 or later. Launch without an internet connection and confirm the same screens work without a prior visit.
