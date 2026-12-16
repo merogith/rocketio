@@ -30,6 +30,7 @@ import { TUTORIAL_PAGES } from './ui/tutorial.js';
 import { getMissionById, CAMPAIGN_MISSIONS, getTrainingOutcome } from './data/campaignData.js';
 import { loadCampaignProgress, canStartMission, markMissionBeaten } from './data/campaignProgress.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
+import { OPENINGS } from './data/openings.js';
 import { registerOffline } from './ui/offline.js';
 import { Input } from './ui/input.js';
 import { formatInstructions, keyLabel } from './ui/instructions.js';
@@ -2222,6 +2223,7 @@ function selectTile(tile) {
     } else if (stats.produceInterval) {
         statRows.push(infoStatRow('Cycle', `${(stats.produceInterval / 1000).toFixed(1)}s`));
     }
+    if (tile.structure.link) statRows.push(infoStatRow('Signal cell', 'Linked'));
     if (stats.preStock != null)
         statRows.push(infoStatRow('Local cycles left', String(stats.preStock - (tile.structure._preStockUsed ?? 0))));
     if (stats.vaultCap)
@@ -3221,7 +3223,7 @@ function refreshHomeFactionBrief() {
     const fline = document.getElementById('fb-faction-line');
     if (fline) fline.textContent = `${f.name} · ${f.code}`;
     const sub = document.getElementById('fb-subline');
-    if (sub) sub.textContent = f.specialName + ' — signature build';
+    if (sub) sub.textContent = OPENINGS[f.code][2];
 
     const ulN = document.getElementById('fb-nation');
     if (ulN) {
@@ -3235,7 +3237,7 @@ function refreshHomeFactionBrief() {
     const ulL = document.getElementById('fb-leader');
     if (ulL) {
         ulL.innerHTML = '';
-        for (const line of describeModsList(L.mods || {})) {
+        for (const line of fi === 0 && li === 0 ? ['+$80 once per match'] : describeModsList(L.mods || {})) {
             const li0 = document.createElement('li');
             li0.textContent = line;
             ulL.appendChild(li0);

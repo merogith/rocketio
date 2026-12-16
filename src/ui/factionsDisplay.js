@@ -58,7 +58,7 @@ export function getSpecialUnitBlurb(faction) {
 const LEADER_FLAVOR = {
     // 1. USA — Biden, Trump, Obama
     USA: [
-        'Bidenomics — broader tax base lifts gold income.',
+        'Infrastructure Bill — build a new Factory and a Trade Hub in your original capital district for a one-time $80 grant.',
         'Maximum Pressure — harder hits, slightly thinner skin.',
         'Drone-Era Doctrine — faster fire cycles across the board.',
     ],

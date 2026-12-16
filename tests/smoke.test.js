@@ -16,7 +16,8 @@ describe('headless game simulation', () => {
         for (let time = 0; time <= 120000 && !game.ended; time += 1000) game.update(time, updateAI);
         expect(game.ended).toBe(true);
         expect(game.gameTime).toBeGreaterThan(0);
-        expect(game.winner).toBe(1);
-        expect(game.players[0].stats.structuresDestroyed).toBeGreaterThanOrEqual(3);
+        expect([1, 2]).toContain(game.winner);
+        expect(game.players.find((p) => p.id !== game.winner).stats.structuresDestroyed).toBeLessThan(3);
+        expect(game.players[game.winner - 1].stats.structuresDestroyed).toBeGreaterThanOrEqual(3);
     }, 15000);
 });

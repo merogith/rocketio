@@ -29,6 +29,8 @@
 // ============================================================================
 
 import { UNIT_STATS, AI_DOCTRINES, GAME_CONFIG, DIPLOMACY } from '../core/constants.js';
+import { getFaction } from '../data/factions.js';
+import { OPENINGS } from '../data/openings.js';
 import { Hex } from '../core/hexGrid.js';
 
 const PHASES = { EXPAND: 0, FORTIFY: 1, PRESSURE: 2, DOMINATE: 3 };
@@ -390,9 +392,9 @@ export function computeSharedAssessment(game) {
         missileCons.set(p.id, 0);
     }
 
-    let totalLandTiles = 0;
-    for (const tile of game.grid.tiles.values()) {
-        if (tile.buildable) totalLandTiles++;
+    const totalLandTiles = game.grid.landTileCount;
+    game._ensureIndex();
+    for (const tile of game._structureTiles) {
         const s = tile.structure;
         if (!s || !tile.owner) continue;
         const pid = tile.owner;
@@ -522,7 +524,7 @@ function buildSnapshot(game, p, shared) {
 
     const visible = p.fogVisible;
     const visibleEnemies = [];
-    for (const tile of game.grid.tiles.values()) {
+    for (const tile of game._structureTiles) {
         if (!tile.structure || !tile.owner || tile.owner === p.id) continue;
         if (game.defeated.has(tile.owner)) continue;
         if (game.areAllied(tile.owner, p.id)) continue;
@@ -694,8 +696,6 @@ function detectPhase(game, p, snap, shared) {
 // ============================================================================
 export function updateAI(game, time) {
     if (game.paused || game.ended || game.campaign?.freezeEnemyAi) return;
-    computeSharedAssessment(game);
-
     if (!game._aiShuffledDoctrines) {
         const a = DOCTRINE_KEYS.slice();
         for (let i = a.length - 1; i > 0; i--) {
@@ -706,7 +706,7 @@ export function updateAI(game, time) {
     }
     let dIdx = 0;
     for (const p of game.players) {
-        if (p.id === game.humanId) continue;
+        if (!p.bot) continue;
         if (!p.doctrine) {
             p.doctrine = AI_DOCTRINES[game._aiShuffledDoctrines[dIdx % game._aiShuffledDoctrines.length]];
         }
@@ -714,7 +714,7 @@ export function updateAI(game, time) {
     }
 
     for (const p of game.players) {
-        if (p.id === game.humanId) continue;
+        if (!p.bot) continue;
         if (game.defeated.has(p.id)) continue;
         if (time < p.nextAiAction) continue;
 
@@ -738,7 +738,7 @@ export function updateAI(game, time) {
 
     if (game.diplomacyEnabled) {
         for (const p of game.players) {
-            if (p.id === game.humanId) continue;
+            if (!p.bot) continue;
             if (game.defeated.has(p.id)) continue;
             if (time < (p.nextDiploAction || 0)) continue;
             p.nextDiploAction = time + DIPLOMACY.AI_ACTION_THROTTLE_MS + game.aiRandom() * 2000;
@@ -869,6 +869,36 @@ function runDiplomacyTick(game, p) {
 //    5. DOCTRINE-SPECIFIC BUILD (express personality through combat choices)
 //    6. UPGRADE / M3 HQ ABUSE / DEMOLISH
 // ============================================================================
+export function tryNationalOpening(game, p, snap, time) {
+    if (game.training || game.campaign || time < (p.nextNational ?? 0)) return false;
+    const count = p.nationalCount ?? 0;
+    if (count >= 3) return false;
+    const code = getFaction(p.factionId).code;
+    const slot = count === 2 ? 'NAV' : OPENINGS[code][(p.opening + count) % 2];
+    const type = code + '_' + slot;
+    p.nextNational = time + 5000;
+    if (p.gold < UNIT_STATS[type].levels[0].cost + 150) return false;
+    let best = null,
+        score = -Infinity;
+    for (const t of snap.emptyOwn) {
+        if (!game.buildPreview(t, type, p.id).ok) continue;
+        const hub = snap.ownByType.MF?.[0] ?? snap.ownByType.G?.[0];
+        const distance = hub ? Hex.distance(t, hub) : 0;
+        const utility = slot === 'ECO' || slot === 'DEF';
+        let value = utility ? -distance : distance;
+        if (type === 'IDN_ECO') value += game.grid.getTilesInRadius(t, 3).filter((x) => !x.buildable).length;
+        if (type === 'JPN_GND') value += game._countFriendlyAdjTiles(t, p.id);
+        if (value > score) {
+            best = t;
+            score = value;
+        }
+    }
+    if (!best || !game.buildStructure(best, type, p.id)) return false;
+    p.nationalCount = count + 1;
+    p.nextNational = time + 22000;
+    return true;
+}
+
 function runAITick(game, p, time) {
     const doctrine = p.doctrine;
     if (!doctrine) return;
@@ -885,6 +915,7 @@ function runAITick(game, p, time) {
     if (p._lastTileCount == null) p._lastTileCount = p.tileCount;
     const tileLoss = p._lastTileCount - p.tileCount;
 
+    if (tryNationalOpening(game, p, snap, time)) return goto_done(p);
     // Opening build order for first ~60s — deterministic ramp-up
     if (tryOpeningBuildOrder(game, p, snap, shared, phase)) {
         goto_done(p);

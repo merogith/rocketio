@@ -30,13 +30,13 @@ export const FACTION_UNIT_STATS = {
             { id: 'USA_ECO2', hp: 640, cost: 1450, vision: 6, treasuryGoldPctPerSec: 0.0045, treasuryGoldCap: 1.7, killRefundPct: 0.06, killRefundRange: 11 },
             { id: 'USA_ECO3', hp: 1450,cost: 2300, vision: 7, treasuryGoldPctPerSec: 0.005,  treasuryGoldCap: 2.2, killRefundPct: 0.08, killRefundRange: 12, l3Perk: '+0.5%/s of treasury (cap 2.2 g/s) and 8% kill-refund within 12 tiles.' }
         ] },
-    USA_DEF: { name: 'Patriot Targeting Cell', icon: '📡', factionCode: 'USA', category: 'def',
+    USA_DEF: { name: 'Patriot Control Desk', icon: '📡', factionCode: 'USA', category: 'def',
         levels: [
             { id: 'USA_DEF1', hp: 90,  cost: 250, vision: 8,  aasAuraRange: 6,  aasAuraRangeBonus: 1, aasAuraCapBonus: 1 },
             { id: 'USA_DEF2', hp: 200, cost: 400, vision: 9,  aasAuraRange: 8,  aasAuraRangeBonus: 2, aasAuraCapBonus: 2 },
             { id: 'USA_DEF3', hp: 360, cost: 600, vision: 10, aasAuraRange: 10, aasAuraRangeBonus: 2, aasAuraCapBonus: 1, ignoreEwOnCuedAas: true }
         ] },
-    USA_OFF: { name: 'Joint Targeting Cell', icon: '🎯', factionCode: 'USA', category: 'off',
+    USA_OFF: { name: 'Joint Signal Cell', icon: '🎯', factionCode: 'USA', category: 'off',
         levels: [
             { id: 'USA_OFF1', hp: 140, cost: 275,  vision: 11, range: 10, interval: 4000, damage: 0, projectiles: 0, surveillanceRangeBonus: 0.25, surveillanceDmgBonus: 0.10 },
             { id: 'USA_OFF2', hp: 360, cost: 600,  vision: 13, range: 12, interval: 4000, damage: 0, projectiles: 0, surveillanceRangeBonus: 0.40, surveillanceDmgBonus: 0.20 },
@@ -170,7 +170,7 @@ export const FACTION_UNIT_STATS = {
             { id: 'TUR_OFF2', hp: 300, cost: 800,  range: 12, damage: 28, interval: 20000, projectiles: 6, vision: 12 },
             { id: 'TUR_OFF3', hp: 700, cost: 1400, range: 15, damage: 45, interval: 18000, projectiles: 9, vision: 15 }
         ] },
-    TUR_GND: { name: 'Bayraktar Spotter Team', icon: '👁️', factionCode: 'TUR', category: 'gnd',
+    TUR_GND: { name: 'Anatolian Survey Team', icon: '👁️', factionCode: 'TUR', category: 'gnd',
         levels: [
             { id: 'TUR_GND1', hp: 80,  cost: 220, range: 6, damage: 25, interval: 7000, projectiles: 1, vision: 9, splash: true, splashRadius: 1 },
             { id: 'TUR_GND2', hp: 165, cost: 360, range: 7, damage: 35, interval: 5800, projectiles: 1, vision: 11, splash: true, splashRadius: 1 },
@@ -344,7 +344,7 @@ export const FACTION_UNIT_STATS = {
         ] },
 
     // ─── POLAND ───────────────────────────────────────────────────────────
-    POL_ECO: { name: 'Husaria Marshalling Yard', icon: '🛤️', factionCode: 'POL', category: 'eco',
+    POL_ECO: { name: 'Hussar Marshalling Yard', icon: '🛤️', factionCode: 'POL', category: 'eco',
         levels: [
             { id: 'POL_ECO1', hp: 180, cost: 500,  vision: 5, flatGoldPerSec: 0.25, killBonusGold: 5,  killBonusRange: 14 },
             { id: 'POL_ECO2', hp: 400, cost: 800,  vision: 6, flatGoldPerSec: 0.25, killBonusGold: 8,  killBonusRange: 14 },
