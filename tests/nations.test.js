@@ -83,3 +83,29 @@ describe('national identity', () => {
         expect(water.hp).toBeGreaterThan(water.maxHp - 10 + 0.8);
     });
 });
+it('saves for the alternate national role during ordinary bot play', () => {
+    for (const [id, opening] of [
+        [0, 0],
+        [6, 1],
+        [9, 0],
+    ]) {
+        const g = match(id, 0, opening);
+        for (let sec = 0; sec <= 36; sec++) g.update(sec * 1000, updateAI);
+        expect(g.players[1].nationalCount, FACTIONS[id].code).toBeGreaterThanOrEqual(2);
+    }
+}, 20000);
+it('applies the friendly port bonus to national and shared navy', () => {
+    const g = match(0);
+    const port = free(g).find((t) => g.isCoastalLand(t));
+    expect(g.buildStructure(port, 'PT', 1, 2, true)).toBe(true);
+    for (const type of ['CV', 'USA_NAV']) {
+        const site = [...g.grid.getTilesInRadius(port, 3)].find((t) => g.buildPreview(t, type, 1, 0, true).ok);
+        expect(g.buildStructure(site, type, 1, 0, true)).toBe(true);
+        g.recomputeSupply();
+        const boosted = g.effFor(site);
+        const owner = port.owner;
+        port.owner = 2;
+        expect(g.effFor(site)).toBeGreaterThan(boosted);
+        port.owner = owner;
+    }
+});

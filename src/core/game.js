@@ -1356,7 +1356,7 @@ export class Game {
         mul *= this.getPlayerModsForOwner(tile.owner).effMult ?? 1;
         // L3 Port: friendly navy in radius fires faster (lower mult = faster).
         const t = tile.structure?.type;
-        if ((t === 'DDG' || t === 'AF' || t === 'SSG') && this._inFriendlyL3PortAura(tile, tile.owner)) {
+        if (NAVY_BUILD_TYPES.has(t) && this._inFriendlyL3PortAura(tile, tile.owner)) {
             mul *= GAME_CONFIG.PORT_L3_NAVY_INTERVAL_MULT;
         }
         // China HQ-9 Magazine Park: adjacent friendly launchers (RL/AB/SU/CV/SSG/B) fire faster.

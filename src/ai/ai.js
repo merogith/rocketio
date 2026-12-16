@@ -57,8 +57,6 @@ const KILL_VALUE = {
 };
 
 const ATTACKER_TYPES = new Set(['RL', 'B', 'D', 'SU', 'AB', 'M', 'DDG', 'SSG']);
-const COMBAT_TYPES = new Set(['RL', 'B', 'D', 'SU', 'AB', 'M', 'DDG', 'SSG']);
-
 const DOCTRINE_KEYS = Object.keys(AI_DOCTRINES);
 
 // ============================================================================
@@ -377,7 +375,6 @@ export function computeSharedAssessment(game) {
     if (cached && cached.time === game.gameTime) return cached;
 
     const players = game.players;
-    const byId = new Map();
     const govByPlayer = new Map();
     const structuresByPlayer = new Map();
     const allByPlayer = new Map();
@@ -536,7 +533,7 @@ function buildSnapshot(game, p, shared) {
     const mfCount = shared.structuresByPlayer.get(p.id)?.MF || 0;
     const aasCount = shared.structuresByPlayer.get(p.id)?.AAS || 0;
 
-    let primaryEnemyId = null;
+    let primaryEnemyId;
     if (shared.leaderId && shared.leaderId !== p.id && !game.areAllied(shared.leaderId, p.id)) {
         primaryEnemyId = shared.leaderId;
     } else {
@@ -877,7 +874,10 @@ export function tryNationalOpening(game, p, snap, time) {
     const slot = count === 2 ? 'NAV' : OPENINGS[code][(p.opening + count) % 2];
     const type = code + '_' + slot;
     p.nextNational = time + 5000;
-    if (p.gold < UNIT_STATS[type].levels[0].cost + 150) return false;
+    if (p.gold < UNIT_STATS[type].levels[0].cost + 150) {
+        if (count === 1) p.nextNational = time + 500;
+        return false;
+    }
     let best = null,
         score = -Infinity;
     for (const t of snap.emptyOwn) {
@@ -916,6 +916,12 @@ function runAITick(game, p, time) {
     const tileLoss = p._lastTileCount - p.tileCount;
 
     if (tryNationalOpening(game, p, snap, time)) return goto_done(p);
+    // Without a short saving window the normal build order spends the entire
+    // income on cheap units before the second national purchase is due.
+    if (p.nationalCount === 1 && time >= 16500 && time < 35500 && p.goldRate > 0) {
+        tryEmergencyDefense(game, p, snap, tileLoss);
+        return goto_done(p);
+    }
     // Opening build order for first ~60s — deterministic ramp-up
     if (tryOpeningBuildOrder(game, p, snap, shared, phase)) {
         goto_done(p);
@@ -2292,10 +2298,6 @@ function findBestPortSpot(game, ownerId, radius = 4) {
     return bestScore >= 4 ? best : null;
 }
 
-function ownerHasPort(snap) {
-    return (snap.ownByType.PT?.length || 0) > 0;
-}
-
 // ============================================================================
 //  PLACEMENT — TYPE-AWARE spot picking
 // ============================================================================
@@ -2437,7 +2439,6 @@ function pickPlacementForType(game, p, snap, type, valuableEnemies) {
 function pickSupplyAwareRearSpot(game, p, snap) {
     if (!snap.emptyOwn.length) return null;
 
-    const frontierKeys = new Set(snap.frontier.map(tileKey));
     const supplySet = game.supplyByPlayer.get(p.id);
 
     let best = null,
@@ -2490,12 +2491,10 @@ function findGovSpot(game, playerId, snap) {
     for (const t of candidates) {
         // Count how many tiles within radius are NOT already covered by an existing Gov
         let newTileCoverage = 0;
-        let totalInRadius = 0;
         for (let dq = -govRadius; dq <= govRadius; dq++) {
             for (let dr = Math.max(-govRadius, -dq - govRadius); dr <= Math.min(govRadius, -dq + govRadius); dr++) {
                 const nt = game.grid.getTile(t.q + dq, t.r + dr);
                 if (!nt || !nt.buildable) continue;
-                totalInRadius++;
                 let coveredByExisting = false;
                 for (const g of govs) {
                     const gRadius = g.structure.stats.radius || 4;
