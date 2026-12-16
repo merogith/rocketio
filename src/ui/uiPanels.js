@@ -1,3 +1,4 @@
+import { readLocal, writeLocal } from '../core/storage.js';
 // Interactive HUD panels: draggable, collapsible, closeable.
 // Persists position + collapsed/hidden state per panel in localStorage.
 // Imported for side effects by main.js. Self-defers via MutationObserver until
@@ -24,14 +25,14 @@
 
     function loadState() {
         try {
-            return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
+            return JSON.parse(readLocal(STORAGE_KEY)) || {};
         } catch (_) {
             return {};
         }
     }
     function saveState(state) {
         try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            writeLocal(STORAGE_KEY, JSON.stringify(state));
         } catch (_) {}
     }
     const state = loadState();

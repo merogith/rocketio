@@ -1,3 +1,4 @@
+import { readLocal, writeLocal } from '../core/storage.js';
 // ============================================================================
 //  Same-PC campaign progress (localStorage)
 // ============================================================================
@@ -20,7 +21,7 @@ function defaultState() {
  */
 export function loadCampaignProgress() {
     try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = readLocal(STORAGE_KEY);
         if (!raw) return defaultState();
         const o = JSON.parse(raw);
         if (!o || o.v !== 1 || !Array.isArray(o.beaten)) return defaultState();
@@ -35,11 +36,7 @@ export function loadCampaignProgress() {
 }
 
 function saveCampaignProgress(state) {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-        /* private mode / quota */
-    }
+    writeLocal(STORAGE_KEY, JSON.stringify(state));
 }
 
 /**
@@ -80,11 +77,7 @@ export function markMissionBeaten(missionId) {
 }
 
 export function clearCampaignProgress() {
-    try {
-        localStorage.removeItem(STORAGE_KEY);
-    } catch {
-        /* */
-    }
+    writeLocal(STORAGE_KEY, null);
 }
 
 export function getAllMissionMetas() {

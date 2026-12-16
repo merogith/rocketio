@@ -14,9 +14,15 @@ Command one of **14 world powers**, each with its own doctrine, leader perks, an
 
 For the engineering behind the game, see the [balance methodology](docs/BALANCE.md) and the [headless simulation test](tests/smoke.test.js). They show how I compared unit efficiency within each role, corrected an outlier, and added a regression check for future changes.
 
+## Offline playtest
+
+Build with `npm ci` and `npm run build`. Serve `dist/` on localhost or HTTPS, including `sw.js` at the game root. Use `npm run preview` to test locally. Wait for **Available offline** before disconnecting. Reopen the same URL in the same browser profile. The production build includes the fonts, art, code and training content. Updates wait until all game tabs close. Clearing the browser’s site data removes the offline copy and saves.
+
+For a first launch without internet access, build on a connected machine and run `python3 tools/package-offline.py`. Copy `RocketIO-offline.zip`, extract it and run `python3 play.py` or `py -3 play.py` on Windows. The launcher needs Python 3.9 or later and binds only to this computer. See [the playtest checklist](docs/PLAYTEST.md) for recording and reproducing a skirmish.
+
 ## Highlights
 
-- **14 playable factions**, each with 5 faction-unique units (70 total) layered on a shared 20-structure tech tree — economy, defense, offense, ground, and navy.
+- **14 playable factions**, each with 5 faction-unique units (70 total) layered on a shared 19-structure tech tree — economy, defense, offense, ground, and navy.
 - **Doctrine-driven AI** with distinct personalities (Aggressor, Turtle, Bomber, Economist, Raider, Swarm, and more) that reads your composition and shifts phases from expansion to domination.
 - **Five victory modes** — Conquest, Domination, Regime Change, Blitz, and Last Stand — with adjustable parameters.
 - **Real missile economy** — factories produce missiles, launchers consume them, and anti-air batteries intercept incoming volleys. Supply, not just gold, gates your offense.

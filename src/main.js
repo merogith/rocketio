@@ -30,6 +30,7 @@ import { TUTORIAL_PAGES } from './ui/tutorial.js';
 import { getMissionById, CAMPAIGN_MISSIONS, getTrainingOutcome } from './data/campaignData.js';
 import { loadCampaignProgress, canStartMission, markMissionBeaten } from './data/campaignProgress.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
+import { registerOffline } from './ui/offline.js';
 import { Input } from './ui/input.js';
 import { formatInstructions, keyLabel } from './ui/instructions.js';
 import { updateAI, computeSharedAssessment } from './ai/ai.js';
@@ -370,7 +371,7 @@ function renderCampaignMissionList() {
     if (tagline)
         tagline.textContent = complete
             ? 'Training complete — replay an operation or command your own skirmish.'
-            : 'Two operations · Supply, interception and the counter-attack · Progress saved on this device';
+            : 'Two operations · Supply, interception and the counter-attack · Local progress';
     campaignMissionListEl.innerHTML = '';
     for (const m of CAMPAIGN_MISSIONS) {
         const btn = document.createElement('button');
@@ -605,6 +606,7 @@ function isAttacker(tile) {
 //  INIT INPUT
 // ============================================================================
 Input.init();
+registerOffline();
 
 // ============================================================================
 //  HOMEPAGE WIRING
@@ -1584,7 +1586,7 @@ document.getElementById('menu-surrender')?.addEventListener('click', (e) => {
     gameMenuOpen = false;
     gameMenu.classList.add('hidden');
     if (game) {
-        game.defeated.add(1);
+        issue(game, 'surrender');
         setPaused(false);
     }
 });
@@ -2294,7 +2296,7 @@ function selectTile(tile) {
             rushBtn.classList.remove('hidden');
             rushBtn.innerText = `RUSH ($${cost} · ${(remaining / 1000).toFixed(1)}s)`;
             rushBtn.onclick = () => {
-                const spent = game.rushBuildCooldown(tile, 1);
+                const spent = issue(game, 'rush', tile);
                 if (spent !== false) {
                     showNoti(`Rushed (-$${spent})`, 'success');
                     selectTile(tile);

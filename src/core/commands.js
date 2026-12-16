@@ -59,6 +59,9 @@ export function applyOrder(game, actor, order) {
             game.recomputeFog();
             return true;
         }
+        case 'surrender':
+            game.defeated.add(actor);
+            return true;
         case 'upgradeAll':
             return game.upgradeAll(actor) || false;
         case 'diplomacy':
@@ -87,6 +90,8 @@ export function applyOrder(game, actor, order) {
     }
     if (!tile?.structure || tile.owner !== actor) return false;
     switch (action) {
+        case 'rush':
+            return game.rushBuildCooldown(tile, actor);
         case 'upgrade':
             return game.upgradeStructure(tile);
         case 'demolish':

@@ -1,3 +1,14 @@
+@import '@fontsource/orbitron/latin-400.css';
+@import '@fontsource/orbitron/latin-700.css';
+@import '@fontsource/orbitron/latin-900.css';
+@import '@fontsource/rajdhani/latin-400.css';
+@import '@fontsource/rajdhani/latin-500.css';
+@import '@fontsource/rajdhani/latin-600.css';
+@import '@fontsource/rajdhani/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+@import '@fontsource/jetbrains-mono/latin-700.css';
+
 :root {
     --bg-dark: #05070c;
     --glass-bg: rgba(12, 16, 24, 0.78);
@@ -2736,4 +2747,23 @@ h3 {
         line-height: 1.5;
         color: var(--text-dim);
     }
+}
+
+#offline-status {
+    color: var(--accent-blue);
+    font: 500 0.8rem var(--font-mono);
+    margin-top: 10px;
+}
+#storage-warning {
+    position: fixed;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 99999;
+    background: var(--bg-dark);
+    border: 1px solid var(--accent-gold);
+    color: var(--accent-gold);
+    padding: 6px 12px;
+    pointer-events: none;
+    font: 600 1rem var(--font-ui);
 }

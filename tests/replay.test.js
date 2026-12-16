@@ -59,6 +59,18 @@ describe('skirmish recordings', () => {
         record.orders[0].value = 'POL_NAV';
         expect(() => replay(record)).toThrow(/rejected/);
     }, 20000);
+    it('records an early finish and the exact rush price', () => {
+        const g = setup();
+        const site = [...g.grid.tiles.values()].find((t) => t.buildable && t.owner === 1 && !t.structure);
+        expect(issue(g, 'build', site, 'RL')).toBe(true);
+        g.update(0, updateAI);
+        g.update(100, updateAI);
+        expect(issue(g, 'rush', site)).toBeGreaterThan(0);
+        expect(issue(g, 'surrender')).toBe(true);
+        const result = replay(exportRecording(g));
+        expect(result.defeated.has(1)).toBe(true);
+        expect(state(result)).toEqual(state(g));
+    });
     it('prevents cross-seat edits, invalid orders and writes after the result', () => {
         const g = setup();
         const foe = [...g.grid.tiles.values()].find((t) => t.owner === 2 && t.structure?.type === 'MF');

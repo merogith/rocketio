@@ -7,6 +7,7 @@
     "scripts": {
         "dev": "vite",
         "build": "vite build",
+        "postbuild": "node tools/offline-build.js",
         "preview": "vite preview",
         "lint": "eslint .",
         "format": "prettier --write \"**/*.{js,css,html,json,md}\"",
@@ -22,5 +23,10 @@
         "prettier": "^3.8.4",
         "vite": "^5.0.0",
         "vitest": "^4.1.9"
+    },
+    "dependencies": {
+        "@fontsource/jetbrains-mono": "5.3.1",
+        "@fontsource/orbitron": "5.3.1",
+        "@fontsource/rajdhani": "5.3.1"
     }
 }
