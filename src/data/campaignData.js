@@ -1,7 +1,8 @@
 // ============================================================================
-//  SENTINEL TRAINING — three operations with fictional story and factions.
+//  SENTINEL — ten operations with fictional story and factions.
 // ============================================================================
 
+import { STORY_CHAPTERS } from './storyChapters.js';
 export const FRIEND_SHORT = 'Sentinel Command';
 export const ENEMY_FACTION = 'Iron Compact';
 
@@ -85,6 +86,7 @@ export const CAMPAIGN_MISSIONS = [
             'Ivo — “All forty passengers are ashore.” Mara — “Then tell me why the district register says zero residents. Someone erased them before the ferry left.”',
         defeat: 'Mara — “We lost the crossing. Keep the original Government and hold one lamp without interruption. Upgraded Ports reach farther and project more influence.”',
     },
+    ...STORY_CHAPTERS,
 ];
 
 export function getMissionById(id) {
@@ -108,7 +110,7 @@ export function getTrainingOutcome(missionId, won) {
         };
     const nextMission = CAMPAIGN_MISSIONS.find((m) => m.id > missionId && m.implemented);
     return {
-        title: nextMission ? 'OPERATION COMPLETE' : 'TRAINING COMPLETE',
+        title: nextMission ? 'OPERATION COMPLETE' : 'CAMPAIGN COMPLETE',
         message: mission?.debrief || 'Operation complete.',
         action: nextMission ? `CONTINUE — ${nextMission.codename}` : 'CHOOSE A SKIRMISH',
         nextMissionId: nextMission?.id ?? null,

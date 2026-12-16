@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe('Sentinel training', () => {
-    it('unlocks the next operation, persists progress, and ends after three wins', () => {
+    it('unlocks the next operation, persists progress, and ends after ten wins', () => {
         expect(
             CAMPAIGN_MISSIONS.filter((m) => m.implemented)
                 .map((m) => m.id)
@@ -50,14 +50,19 @@ describe('Sentinel training', () => {
         expect(canStartMission(2, loadCampaignProgress().beaten)).toBe(true);
         expect(getTrainingOutcome(1, true).nextMissionId).toBe(2);
         markMissionBeaten(2);
-        expect(loadCampaignProgress().beaten.slice(1)).toEqual([true, true, false]);
+        expect(loadCampaignProgress().beaten.slice(1, 4)).toEqual([true, true, false]);
         expect(canStartMission(3, loadCampaignProgress().beaten)).toBe(true);
         expect(getTrainingOutcome(2, true).nextMissionId).toBe(3);
         expect(getTrainingOutcome(3, false).nextMissionId).toBe(3);
         markMissionBeaten(3);
-        expect(loadCampaignProgress().beaten.slice(1)).toEqual([true, true, true]);
-        expect(getTrainingOutcome(3, true)).toMatchObject({
-            title: 'TRAINING COMPLETE',
+        expect(loadCampaignProgress().beaten.slice(1, 4)).toEqual([true, true, true]);
+        for (let i = 4; i <= 10; i++) {
+            expect(canStartMission(i, loadCampaignProgress().beaten)).toBe(true);
+            expect(getTrainingOutcome(i - 1, true).nextMissionId).toBe(i);
+            markMissionBeaten(i);
+        }
+        expect(getTrainingOutcome(10, true)).toMatchObject({
+            title: 'CAMPAIGN COMPLETE',
             action: 'CHOOSE A SKIRMISH',
             nextMissionId: null,
         });

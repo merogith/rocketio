@@ -27,6 +27,7 @@ import {
 import { getFactionSignatureL3, getSpecialUnitName, getSpecialUnitIcon } from './data/factions.js';
 import { FACTION_UNITS_BY_CODE, FACTION_UNIT_STATS } from './data/factionUnits.js';
 import { TUTORIAL_PAGES } from './ui/tutorial.js';
+import { capture, saveCheckpoint, readCheckpoint, clearCheckpoint, restore } from './data/checkpoint.js';
 import { getMissionById, CAMPAIGN_MISSIONS, getTrainingOutcome } from './data/campaignData.js';
 import { loadCampaignProgress, canStartMission, markMissionBeaten } from './data/campaignProgress.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
@@ -174,9 +175,36 @@ function hideCampaignQuestPanel() {
     campaignQuestEl?.classList.add('hidden');
 }
 
+function syncStoryControls(c) {
+    const undo = document.getElementById('story-undo');
+    const choices = document.getElementById('story-choices');
+    undo.hidden = c.missionId !== 8;
+    undo.disabled = !c.orders?.length;
+    choices.hidden = c.objective?.phase !== 'petition';
+    document.getElementById('story-accord').disabled = !c.objective?.canAccord;
+    if (choices.hidden) document.getElementById('story-confirm').hidden = true;
+}
+document.getElementById('story-undo').onclick = () => {
+    if (game?.campaign?.missionId !== 8 || game.ended) return;
+    const s = capture(game, true);
+    if (s) startCampaignMission(8, s);
+};
+for (const choice of ['mandate', 'accord']) {
+    document.getElementById('story-' + choice).onclick = () => {
+        const confirm = document.getElementById('story-confirm');
+        confirm.hidden = false;
+        confirm.textContent = choice === 'mandate' ? 'Confirm 55% land' : 'Confirm three relays';
+        confirm.onclick = () => {
+            if (issue(game, 'petition', null, choice)) syncCampaignBuildQuestPanel();
+            else showNoti('That petition is unavailable.', 'error');
+        };
+    };
+}
+
 function syncCampaignBuildQuestPanel() {
     if (!game?.campaign || !campaignQuestPrimary) return;
     const c = game.campaign;
+    syncStoryControls(c);
     if (c.objective) {
         const progress = c.objective.progress();
         campaignQuestPrimary.innerHTML = campaignLineToHtml(`**${progress}**`);
@@ -327,7 +355,7 @@ function closeCampaignScreen() {
     campaignScreenEl?.classList.add('hidden');
 }
 
-function startCampaignMission(missionId) {
+function startCampaignMission(missionId, checkpoint = null) {
     const m = getMissionById(missionId);
     if (!m || !m.implemented) {
         showNoti('That operation is not available yet.', 'info');
@@ -363,6 +391,21 @@ function startCampaignMission(missionId) {
     showLoadingThen(() => {
         initWorld(m.mapSize, m.mapStyle, m.playerCount, playerName, victoryConfig, m.difficulty, { missionId: m.id });
 
+        if (checkpoint) {
+            let ok = false;
+            try {
+                ok = restore(game, checkpoint);
+            } catch {
+                /* Incompatible with current rules. */
+            }
+            if (!ok) {
+                clearCheckpoint(m.id);
+                initWorld(m.mapSize, m.mapStyle, m.playerCount, playerName, victoryConfig, m.difficulty, {
+                    missionId: m.id,
+                });
+                showNoti('Checkpoint could not be restored. Restarted the chapter.', 'info');
+            }
+        } else if (m.id >= 4) clearCheckpoint(m.id);
         showCampaignQuestPanel(m);
         syncCampaignBuildQuestPanel();
         showCampaignBriefingInGame(m);
@@ -380,15 +423,15 @@ function renderCampaignMissionList() {
     const tagline = document.getElementById('campaign-tagline');
     if (tagline)
         tagline.textContent = complete
-            ? 'Training complete — replay an operation or command your own skirmish.'
-            : 'Three operations · Supply, interception and sea control · Local progress';
+            ? 'Campaign complete — replay an operation or command your own skirmish.'
+            : 'Ten chapters · The missing register · Local progress';
     campaignMissionListEl.innerHTML = '';
     for (const m of CAMPAIGN_MISSIONS) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'campaign-mission-item';
         const can = canStartMission(m.id, prog.beaten) && m.implemented;
-        const prefix = m.act === 1 ? 'I' : 'II';
+        const prefix = ['', 'I', 'II', 'III'][m.act];
         const done = !!prog.beaten[m.id];
         const label = m.implemented ? (done ? 'CLEARED' : can ? 'DEPLOY' : 'LOCKED') : 'SOON';
         btn.innerHTML = `
@@ -406,6 +449,14 @@ function renderCampaignMissionList() {
             btn.classList.add('campaign-mission-dim');
         }
         campaignMissionListEl.appendChild(btn);
+        const snapshot = can && readCheckpoint(m.id);
+        if (snapshot) {
+            const resume = document.createElement('button');
+            resume.className = 'option-btn';
+            resume.textContent = 'Resume ' + m.codename + ' · ' + Math.floor(snapshot.step / 60) + 's';
+            resume.addEventListener('click', () => startCampaignMission(m.id, snapshot));
+            campaignMissionListEl.appendChild(resume);
+        }
     }
 }
 
@@ -1546,18 +1597,7 @@ document.getElementById('menu-restart')?.addEventListener('click', () => {
         endOverlay.classList.add('hidden');
         setPaused(false);
         if (activeCampaign) {
-            const m = getMissionById(activeCampaign.missionId);
-            if (m && m.implemented) {
-                const nameInput = document.getElementById('player-name');
-                const pn = ((nameInput?.value || '').trim() || game.players[0].name).toUpperCase();
-                const vc = { mode: m.victoryMode, param: m.victoryParam == null ? null : m.victoryParam };
-                showLoadingThen(() => {
-                    initWorld(m.mapSize, m.mapStyle, m.playerCount, pn, vc, m.difficulty, { missionId: m.id });
-                    showCampaignQuestPanel(m);
-                    syncCampaignBuildQuestPanel();
-                    showCampaignBriefingInGame(m);
-                });
-            }
+            startCampaignMission(activeCampaign.missionId);
         } else {
             const vc = { mode: selectedVictoryMode, param: selectedVictoryParam };
             const fSel = document.getElementById('faction-select');
@@ -2879,6 +2919,18 @@ function maybeShowEndGame() {
 
 function applyTrainingOutcome(won) {
     trainingOutcome = game.campaign ? getTrainingOutcome(game.campaign.missionId, won) : null;
+    const checkpointButton = document.getElementById('story-resume');
+    const snapshot = !won && game.campaign && readCheckpoint(game.campaign.missionId);
+    checkpointButton.classList.toggle('hidden', !snapshot);
+    checkpointButton.onclick = () => {
+        endOverlay.classList.add('hidden');
+        startCampaignMission(snapshot.missionId, snapshot);
+    };
+    if (won && game.campaign) clearCheckpoint(game.campaign.missionId);
+    const objective = game.campaign?.objective;
+    if (won && objective?.ending) trainingOutcome.message = objective.ending;
+    if (won && objective?.medal) trainingOutcome.title += ' · ' + objective.medal;
+    if (!won && objective?.failure) trainingOutcome.message = objective.failure + ' ' + trainingOutcome.message;
     endRestart.textContent = trainingOutcome?.action || 'RETURN TO MENU';
     if (trainingOutcome) {
         endTitle.textContent = trainingOutcome.title;
@@ -3091,8 +3143,13 @@ function loop(time) {
 
     if (game && !appEl.classList.contains('hidden')) {
         game.update(time, updateAI);
-        if (game.campaign?.objective && game.campaign.lastDisplay !== game.lastTick) {
+        if (game.campaign?.orders) saveCheckpoint(game);
+        if (
+            (game.campaign?.objective && game.campaign.lastDisplay !== game.lastTick) ||
+            (game.campaign?.orders && game.campaign.displayOrders !== game.campaign.orders.length)
+        ) {
             game.campaign.lastDisplay = game.lastTick;
+            game.campaign.displayOrders = game.campaign.orders?.length;
             syncCampaignBuildQuestPanel();
         }
         // Training can freeze bots without freezing the economy readout.

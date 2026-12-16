@@ -49,7 +49,7 @@ export class Renderer {
         this.drawTargetDragPreview(gameState);
         this.drawHitCallouts(gameState);
         this.drawCampaignBuildTutorialRing(gameState);
-        if (gameState.campaign?.objective) this.drawHarbor(gameState);
+        if (gameState.campaign?.objective) this.drawObjectives(gameState);
         if (this.settings.threatRings) this.drawThreatIndicators(gameState);
 
         ctx.restore();
@@ -1120,7 +1120,7 @@ export class Renderer {
         ctx.stroke();
     }
 
-    drawHarbor(game) {
+    drawObjectives(game) {
         const { grid, camera, ctx } = this;
         const project = (t) => {
             const p = grid.hexToPixel(t.q, t.r);
@@ -1130,13 +1130,15 @@ export class Renderer {
         ctx.save();
         ctx.strokeStyle = '#00e5ff';
         ctx.lineWidth = 1.6;
-        for (const { tile: t, sx, sy } of this._visibleTiles) {
-            if (t.owner !== 1 || t.structure || t.contested || !game.isCoastalLand(t)) continue;
-            this.hexPath(sx, sy, size * 0.8);
-            ctx.stroke();
-        }
+        if (game.campaign.missionId === 3)
+            for (const { tile: t, sx, sy } of this._visibleTiles) {
+                if (t.owner !== 1 || t.structure || t.contested || !game.isCoastalLand(t)) continue;
+                this.hexPath(sx, sy, size * 0.8);
+                ctx.stroke();
+            }
         for (const lamp of game.campaign.objective.lamps) {
-            const { x, y } = project(lamp);
+            const { x, y: cy } = project(lamp);
+            const y = grid.getTile(lamp.q, lamp.r).structure ? cy - size * 1.35 : cy;
             const radius = Math.max(14, size * 0.9);
             const active = lamp.since !== null;
             ctx.beginPath();
@@ -1151,7 +1153,11 @@ export class Renderer {
             ctx.textBaseline = 'middle';
             ctx.fillStyle = ctx.strokeStyle;
             ctx.fillText(lamp.label, x, y);
-            if (active) {
+            if (lamp.pulse) {
+                const phase = game.gameTime % 1600;
+                ctx.fillText(phase < 300 || (phase >= 500 && phase < 800) ? '••' : '·', x, y - radius - 8);
+            }
+            if (active && game.campaign.objective.duration) {
                 ctx.beginPath();
                 ctx.arc(
                     x,

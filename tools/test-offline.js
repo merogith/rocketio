@@ -55,6 +55,57 @@ try {
     await page.click('#campaign-briefing-begin');
     assert.match(await page.locator('#campaign-quest-primary').innerText(), /FERRY 6/);
 
+    // Older progress survives the full arc. Restore legal orders through the built
+    // app, exercise undo, then verify the finale requires explicit confirmation.
+    await page.evaluate(() => {
+        localStorage.setItem('rocketio_campaign_v1', JSON.stringify({ v: 1, beaten: [false, ...Array(9).fill(true)] }));
+        const orders = [
+            [1, 2],
+            [4, 2],
+            [-5, -7],
+            [-5, -10],
+        ].map(([q, r]) => ({ step: 0, action: 'build', value: 'B', at: { q, r } }));
+        localStorage.setItem(
+            'rocketio.story.v1.8',
+            JSON.stringify({ missionId: 8, step: 0, orders: orders.slice(0, 1) })
+        );
+        localStorage.setItem('rocketio.story.v1.10', JSON.stringify({ missionId: 10, step: 120, orders }));
+    });
+    for (const [index, name] of [
+        'OVERMATCH',
+        'DAGGER',
+        'BREACH',
+        'KEYSTONE',
+        'EMPTY BELT',
+        'BAIT',
+        'LAST REGIME',
+    ].entries()) {
+        await page.reload();
+        await page.click('#campaign-btn');
+        if (index === 4 || index === 6) await page.getByText('Resume ' + name, { exact: false }).click();
+        else
+            await page
+                .locator('.campaign-mission-item')
+                .nth(index + 3)
+                .click();
+        await page.click('#campaign-briefing-begin');
+        const status = page.locator('#campaign-quest-primary');
+        await status.waitFor();
+        assert.ok((await status.innerText()).length > 8);
+        if (index === 4) {
+            assert.match(await status.innerText(), /2575/);
+            await page.click('#story-undo');
+            await page.click('#campaign-briefing-begin');
+            assert.match(await status.innerText(), /3000/);
+        }
+        if (index === 6) {
+            await page.click('#story-accord');
+            assert.match(await status.innerText(), /petition/i);
+            await page.click('#story-confirm');
+            assert.match(await status.innerText(), /Accord/i);
+            assert.ok(await page.locator('#story-choices').isHidden());
+        }
+    }
     // Check an offline reload, a complete skirmish result and the exported orders.
     await page.reload();
     await page.click('#player-count-row [data-value="2"]');
@@ -68,7 +119,9 @@ try {
     assert.equal(file.orders[0].action, 'demolish');
     assert.equal(replay(file, 120, 3).winner, 2);
     assert.deepEqual(errors, []);
-    console.log(`${version} passed offline restart, migration, skirmish and replay.`);
+    console.log(
+        `${version} passed offline restart, migration, story, checkpoints, ending choice, skirmish and replay.`
+    );
 } finally {
     await context?.close();
     if (server.httpServer.listening) server.httpServer.close();

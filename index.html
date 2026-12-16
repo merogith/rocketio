@@ -85,7 +85,7 @@
                 <div class="menu-card">
                     <button type="button" id="quick-start-btn" class="play-button">▶ PLAY THE GUIDED DEMO</button>
                     <p class="input-hint">
-                        Supply an attack, intercept a salvo and guide Ferry 6 through three training operations.
+                        Learn the controls, guide Ferry 6 home and uncover the missing register in ten chapters.
                         Keyboard and mouse recommended.
                     </p>
                     <button id="rooms-toggle" class="tutorial-button">PRIVATE 1v1</button>
@@ -263,10 +263,10 @@
                         type="button"
                         id="campaign-btn"
                         class="play-button campaign-entry-btn"
-                        title="Two-mission training campaign (local progress)"
+                        title="Ten-chapter story campaign (local progress)"
                         onclick="return rocketioCampaignEntry(event);"
                     >
-                        <span class="play-icon" aria-hidden="true">◈</span> SENTINEL TRAINING
+                        <span class="play-icon" aria-hidden="true">◈</span> SENTINEL CAMPAIGN
                     </button>
 
                     <div class="menu-bottom-row">
@@ -286,7 +286,7 @@
             <div class="homepage-content">
                 <div class="logo-section">
                     <h1 class="game-title">SENTINEL <span class="accent">OPS</span></h1>
-                    <p class="tagline" id="campaign-tagline">Three operations · Supply, interception and sea control</p>
+                    <p class="tagline" id="campaign-tagline">Ten chapters · The missing register</p>
                 </div>
                 <div class="menu-card campaign-mission-card">
                     <h3 class="campaign-mission-h3">SELECT OPERATION</h3>
@@ -483,6 +483,12 @@
                     <div class="cq-label">OBJECTIVE</div>
                     <div id="campaign-quest-primary" class="cq-text cq-primary"></div>
                     <div id="campaign-quest-hint" class="cq-text cq-hint"></div>
+                    <button type="button" class="option-btn" id="story-undo" hidden>Undo last order</button>
+                    <div id="story-choices" hidden>
+                        <button type="button" class="option-btn" id="story-mandate">Mandate</button>
+                        <button type="button" class="option-btn" id="story-accord">Accord</button>
+                        <button type="button" class="option-btn" id="story-confirm" hidden>Confirm</button>
+                    </div>
                 </div>
 
                 <!-- BUILD PANEL -->
@@ -878,6 +884,7 @@
                 <p id="end-sub" class="end-sub"></p>
                 <div id="end-stats" class="end-stats"></div>
                 <button id="export-replay" class="option-btn hidden">Save skirmish replay</button>
+                <button type="button" id="story-resume" class="option-btn hidden">Resume checkpoint</button>
                 <button id="end-restart" class="play-button">
                     <span class="play-icon">&#9654;</span> RETURN TO COMMAND
                 </button>

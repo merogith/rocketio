@@ -1,9 +1,22 @@
-# Sentinel training
+# Sentinel · The missing register
 
-The current build includes three operations with neutral training modifiers and a shared roster.
+Ten playable chapters share the skirmish rules, with neutral leader modifiers and a common palette. Each briefing pauses play. Read it or begin immediately. The objective panel repeats the essential rule. The first two chapters guide placement, then the gold and mint rings show the status of named places. Chapter lengths are limits rather than waiting targets.
 
-1. **Cold Spool** teaches supply and placement. Mara recovers a distress call from a missing district.
-2. **Bunkerline** teaches coverage and territorial control. The caller identifies himself as Ivo on Ferry 6.
-3. **No-Sky** gives the player a choice between expanding a coastline and overlapping Port influence. Keep the original Government and hold either lamp continuously for 30 seconds before the six-minute deadline. The manifest contradicts the official census.
+| Chapter          | What the player must do                                                                | What to try on a second run                                                                                                                     |
+| ---------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 · Cold Spool   | Follow Mara’s placement prompts and recover the district exchange.                     | Rebind the build action or click directly.                                                                                                      |
+| 2 · Bunkerline   | Survive the opening pressure, establish a border and recover the channel.              | Try a more economical counterattack.                                                                                                            |
+| 3 · No-Sky       | Give Ferry 6 uninterrupted passage at either lamp for 30 seconds.                      | Cross from the east or overlap Ports from the south.                                                                                            |
+| 4 · Overmatch    | Pass two real stock collections after one rehearsal.                                   | Increase production or staff district posts to reduce demand. A spare ten earns Surplus.                                                        |
+| 5 · Dagger       | Visit two remembered locations and observe the archive live for 20 seconds.            | Use Recon or extend the border.                                                                                                                 |
+| 6 · Breach       | Supply both Halls for 45 seconds after the temporary post closes.                      | Compare coastal reach with a land chain.                                                                                                        |
+| 7 · Keystone     | Survive two rivals’ changes of focus and hold two undisputed districts for a minute.   | Regain the east or concentrate in the west.                                                                                                     |
+| 8 · Empty Belt   | Supply three districts under a separate construction cap.                              | Compare lots of small purchases with a hub upgrade. Undo reverses the last order and rewinds the clock.                                         |
+| 9 · Bait         | Read the live signal after the switch. Avoid a 45-second outage before the last ferry. | Cover both bays or adapt to the caption.                                                                                                        |
+| 10 · Last Regime | Reconnect the archive and the opposite shore. Choose a petition and confirm it.        | Mandate requires 55% of land for 45 seconds. Accord requires all three relays in supply for 60 seconds with both original Governments standing. |
 
-Future chapter ideas include Overmatch, Dagger, Breach, Keystone, Empty Belt, Bait and Last Regime. They remain outside the mission selector until they have playable objectives, outcomes and retry tests.
+Home loss takes priority. A story victory only occurs when its stated objective succeeds. Defeating a rival cannot skip the puzzle. Scripted shifts use fixed boards and scenario events. The account of Ferry 6 and all radio dialogue are fiction.
+
+Progress stays in the current browser profile. Starting at chapter 4, phase transitions save the seed-based order history. Empty Belt also saves after an order. Select **Resume** after a loss or in the chapter list. A fresh start replaces that chapter’s checkpoint. The final pre-confirmation checkpoint permits either ending after a loss. Rules revisions can invalidate checkpoints independently of chapter unlocks.
+
+The story tests run accepted commands against the engine in real simulation steps. They cover timings, alternative solutions, home loss, reset conditions, allowance, undo and both endings. Browser tests check boot, migration, controls and saved orders. Human pacing, hints and challenge still need playtest observations.

@@ -2,6 +2,7 @@
 //  Hand-tuned map changes after base Game.start (mission-specific)
 // ============================================================================
 
+import { createStoryObjective } from './story.js';
 import { createHarborObjective } from './harbor.js';
 import { Hex } from '../core/hexGrid.js';
 import { UNIT_STATS } from '../core/constants.js';
@@ -357,6 +358,12 @@ function applyMission2(game, grid) {
  * @param {number} missionId
  */
 export function applyCampaignScenario(game, grid, missionId) {
+    if (missionId >= 4) {
+        game.campaign.orders = [];
+        game.campaign.objective = createStoryObjective(game, missionId);
+        game.updateBorders();
+        return;
+    }
     if (missionId === 3) {
         game.campaign.objective = createHarborObjective(game);
         game.updateBorders();

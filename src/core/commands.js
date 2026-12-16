@@ -44,6 +44,7 @@ export function issue(game, action, tile = null, value = null) {
     const result = applyOrder(game, game.humanId, order);
     // A successful demolition can return zero.
     if (result !== false && game.recording) game.recording.orders.push({ step: game.stepIndex, ...order });
+    if (result !== false && game.campaign?.orders) game.campaign.orders.push({ step: game.stepIndex, ...order });
     return result;
 }
 
@@ -54,6 +55,8 @@ export function applyOrder(game, actor, order) {
     const { action, at, value } = order;
     const tile = locate(game.grid, at);
     switch (action) {
+        case 'petition':
+            return game.campaign?.objective?.choose?.(value) ?? false;
         case 'build': {
             if (!tile || typeof value !== 'string' || !game.buildStructure(tile, value, actor)) return false;
             game.recomputeFog();

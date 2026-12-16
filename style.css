@@ -2855,3 +2855,17 @@ h3 {
 #duel button:disabled {
     opacity: 0.55;
 }
+.campaign-quest button {
+    pointer-events: auto;
+    margin: 5px 3px 0 0;
+}
+.campaign-quest [hidden] {
+    display: none;
+}
+@media (max-width: 860px) {
+    .campaign-quest {
+        left: 8px;
+        top: 98px;
+        max-width: 230px;
+    }
+}

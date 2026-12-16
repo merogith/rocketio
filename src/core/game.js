@@ -3422,6 +3422,9 @@ export class Game {
 
         const cost = free ? 0 : type === 'MF' ? this._mfCostWithDiscount(tile, ownerId, stats.cost) : stats.cost;
         const rebate = type === 'MF' && !free ? this._mfRebateBonus(tile, ownerId, cost) : 0;
+        const budget = this.campaign?.objective?.budget;
+        if (!free && ownerId === 1 && budget != null && cost - rebate > budget)
+            return reject('Exceeds construction allowance');
         const ok = free || p.gold >= cost;
         return { ok, cost, rebate, reason: ok ? null : `Need $${cost} to build` };
     }
@@ -3432,6 +3435,8 @@ export class Game {
         const p = this.players[ownerId - 1];
         const def = UNIT_STATS[type];
         const stats = def.levels[levelIdx];
+        if (!free && ownerId === 1 && this.campaign?.objective?.budget != null)
+            this.campaign.objective.budget -= cost - rebate;
         p.gold += rebate - cost;
         p.stats.goldSpent += cost;
         p.stats.goldEarned += rebate;
@@ -3617,6 +3622,7 @@ export class Game {
         if (p) {
             p.gold += refund;
             p.stats.goldEarned += refund;
+            if (ownerId === 1 && this.campaign?.objective?.budget != null) this.campaign.objective.budget += refund;
         }
 
         this.logEvent(ownerId, null, 'demolish', `Demolished ${def.name} (+$${refund})`);
@@ -3635,6 +3641,11 @@ export class Game {
         const p = this.players[tile.owner - 1];
         if (!p || p.gold < upgradeCost) return false;
 
+        const objective = this.campaign?.objective;
+        if (tile.owner === 1 && objective?.budget != null) {
+            if (objective.budget < upgradeCost) return false;
+            objective.budget -= upgradeCost;
+        }
         p.gold -= upgradeCost;
         p.stats.goldSpent += upgradeCost;
 
