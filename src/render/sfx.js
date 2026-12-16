@@ -307,12 +307,41 @@ function _buildMusic() {
 // ------------------------------------------------------------- PUBLIC API
 export const SFX = {
     init() {
-        if (_initialized) return;
-        _ensureCtx();
-        if (zzfxX.state === 'suspended') zzfxX.resume();
-        _initialized = true;
+        try {
+            _ensureCtx();
+            if (zzfxX.state === 'suspended') zzfxX.resume().catch(() => {});
+            _initialized = true;
+        } catch {
+            // A disabled audio device must not prevent a match from starting.
+            _initialized = false;
+        }
     },
 
+    cue(event) {
+        if (!_initialized || !_sfxEnabled) return;
+        const notes = {
+            call: [440, 660],
+            ferry: [330, 494, 440],
+            phase: [523, 659],
+            loss: [392, 294],
+            finish: [330, 494, 440, 659, 880],
+        }[event];
+        if (!notes || _throttled('story', 250)) return;
+        notes.forEach((hz, i) => {
+            const voice = zzfxX.createOscillator(),
+                gain = zzfxX.createGain();
+            const t = zzfxX.currentTime + i * 0.14;
+            voice.type = 'sine';
+            voice.frequency.value = hz;
+            gain.gain.setValueAtTime(0, t);
+            gain.gain.linearRampToValueAtTime(0.095, t + 0.014);
+            gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
+            voice.connect(gain);
+            gain.connect(_sfxBus);
+            voice.start(t);
+            voice.stop(t + 0.37);
+        });
+    },
     play(name) {
         if (!_sfxEnabled || !_initialized) return;
         const preset = PRESETS[name];

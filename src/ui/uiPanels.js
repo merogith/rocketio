@@ -189,10 +189,8 @@ import { readLocal, writeLocal } from '../core/storage.js';
             const dy = e.clientY - startY;
             const W = window.innerWidth,
                 H = window.innerHeight;
-            const w = panel.offsetWidth,
-                h = panel.offsetHeight;
-            const nl = Math.max(0, Math.min(W - 40, baseLeft + dx));
-            const nt = Math.max(0, Math.min(H - 28, baseTop + dy));
+            const nl = Math.max(0, Math.min(W - panel.offsetWidth, baseLeft + dx));
+            const nt = Math.max(0, Math.min(H - panel.offsetHeight, baseTop + dy));
             panel.style.left = nl + 'px';
             panel.style.top = nt + 'px';
         });

@@ -14,13 +14,6 @@ function findGovTile(game, ownerId) {
     return null;
 }
 
-function findMfTile(game, ownerId) {
-    for (const t of game.grid.tiles.values()) {
-        if (t.structure?.type === 'MF' && t.owner === ownerId) return t;
-    }
-    return null;
-}
-
 /**
  * @param {import('./game.js').Game} game
  * @param {string} type

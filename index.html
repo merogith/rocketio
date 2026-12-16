@@ -179,7 +179,7 @@
                     </div>
 
                     <div class="input-group">
-                        <label for="faction-select">FACTION</label>
+                        <label for="faction-select">NATION · PLAYTEST ROSTER</label>
                         <select
                             id="faction-select"
                             class="menu-select"
@@ -209,21 +209,21 @@
                         </div>
                         <div class="fb-body">
                             <div class="fb-col">
-                                <h4 class="fb-h4">NATION BUFFS</h4>
+                                <h4 class="fb-h4">NATION TRAITS</h4>
                                 <ul id="fb-nation" class="fb-list"></ul>
                             </div>
                             <div class="fb-col">
-                                <h4 class="fb-h4">LEADER BUFF (STACKS)</h4>
+                                <h4 class="fb-h4">LEADER PERK</h4>
                                 <p id="fb-leader-lore" class="fb-lore"></p>
                                 <ul id="fb-leader" class="fb-list"></ul>
                             </div>
                             <div class="fb-col fb-su">
-                                <h4 class="fb-h4">SIGNATURE UNIT (SU) · F10</h4>
+                                <h4 class="fb-h4">SIGNATURE UNIT</h4>
                                 <p id="fb-special" class="fb-para"></p>
                             </div>
                         </div>
                         <div class="fb-leader-card">
-                            <img id="fb-portrait" class="fb-portrait" src="" width="80" height="80" alt="" />
+                            <div id="fb-portrait" class="fb-portrait" aria-hidden="true"></div>
                             <div>
                                 <div id="fb-lname" class="fb-lname"></div>
                                 <p id="fb-merged" class="fb-merged">
@@ -291,6 +291,14 @@
                 <div class="menu-card campaign-mission-card">
                     <h3 class="campaign-mission-h3">SELECT OPERATION</h3>
                     <div id="campaign-mission-list" class="campaign-mission-list"></div>
+                    <div class="menu-bottom-row">
+                        <button type="button" class="option-btn" id="save-progress">Export progress</button>
+                        <button type="button" class="option-btn" id="load-progress">Import progress</button>
+                        <input type="file" id="progress-file" accept="application/json,.json" hidden />
+                    </div>
+                    <p class="input-hint" id="progress-notice" role="status">
+                        Transfer chapter unlocks. Checkpoints stay on this device.
+                    </p>
                 </div>
                 <div class="menu-bottom-row" style="margin-top: 12px">
                     <button type="button" id="campaign-back" class="tutorial-button">BACK</button>
@@ -830,6 +838,10 @@
             <div id="campaign-briefing-overlay" class="hidden">
                 <div class="tutorial-backdrop"></div>
                 <div class="tutorial-container glass campaign-briefing-box">
+                    <div id="radio-credit"></div>
+                    <button type="button" class="option-btn hidden read-radio" id="read-briefing">
+                        Read briefing aloud
+                    </button>
                     <h2 id="campaign-briefing-title" class="campaign-briefing-h2">BRIEFING</h2>
                     <div id="campaign-briefing-body" class="campaign-briefing-body"></div>
                     <button type="button" id="campaign-briefing-begin" class="play-button" style="margin-top: 16px">
@@ -883,6 +895,7 @@
                 <h1 id="end-title" class="end-title">VICTORY</h1>
                 <p id="end-sub" class="end-sub"></p>
                 <div id="end-stats" class="end-stats"></div>
+                <button type="button" class="option-btn hidden" id="read-debrief">Read dispatch aloud</button>
                 <button id="export-replay" class="option-btn hidden">Save skirmish replay</button>
                 <button type="button" id="story-resume" class="option-btn hidden">Resume checkpoint</button>
                 <button id="end-restart" class="play-button">

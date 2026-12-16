@@ -1,7 +1,24 @@
 // Home menu / UI copy: banners, leader flavor text. Logic stays in factions.js.
 import { FACTIONS, getFaction, getSpecialUnitIcon } from '../data/factions.js';
 
-export const PLACEHOLDER_LEADER_PORTRAIT = 'assets/placeholders/leader.svg';
+// Original monograms for the in-game cards. Never load a third-party portrait.
+export function leaderInsignia(fi, li) {
+    const f = FACTIONS[fi],
+        name = f.leaders[li].name.split(' ');
+    const initials = name[0][0] + name.at(-1)[0];
+    const [base, mid, accent] = FACTION_BANNERS[fi].accent.match(/#[a-f0-9]{6}/gi);
+    const marks = Array.from({ length: li + 1 }, (_, i) => `<circle cx="${40 + 8 * i - li * 4}" cy="18" r="2"/>`).join(
+        ''
+    );
+    return `<svg width="80" height="80" viewBox="0 0 80 80" fill="#effaff">
+    <rect width="80" height="80" fill="${base}"/>
+    <path fill="${mid}" d="M0 64L80 0V80H0Z"/><path fill="${accent}" d="M0 70L80 6V16L0 80Z"/>
+    <path stroke="#bce3f9" stroke-width="1.5" fill="${base}" d="M40 5L70 20V57L40 74L10 57V20Z"/>
+    ${marks}
+    <g text-anchor="middle" font-family="Rajdhani,sans-serif" font-weight="700">
+    <text x="40" y="47" font-size="29">${initials}</text>
+    <text x="40" y="60" font-size="10" letter-spacing="2">${f.code}</text></g></svg>`;
+}
 
 /**
  * Parallel to FACTIONS order — country flag-ish emoji + header accent gradient
@@ -50,95 +67,81 @@ export function getSpecialUnitBlurb(faction) {
     const icon = getSpecialUnitIcon(idx);
     const sig = s.signatureL3;
     const sigLine = sig ? `Lv3 "${sig.label}" — ${sig.desc}` : 'Lv3 — area jam in range.';
-    return `${s.specialName} ${icon} · built with Sig (F2). Glass cannon: chip damage, but better DPS/$ than the Drone line.\n${sigLine}`;
+    return `${s.specialName} ${icon} · Signature slot\n${sigLine}`;
 }
 
 /** 3 short flavor lines per faction, parallel to `leaders[]`. UI lists the
  *  numerical mods separately; these are *vibe* lines, not stat sheets. */
 const LEADER_FLAVOR = {
-    // 1. USA — Biden, Trump, Obama
     USA: [
-        'Infrastructure Bill — build a new Factory and a Trade Hub in your original capital district for a one-time $80 grant.',
-        'Maximum Pressure — harder hits, slightly thinner skin.',
-        'Drone-Era Doctrine — faster fire cycles across the board.',
+        'Infrastructure Bill — build a new Missile Factory and Trade Hub within nine hexes of your starting capital for a one-time $80 grant.',
+        'Maximum Pressure — your units deal more damage but take more in return.',
+        'Digital Government — shorter action cycles reward a steady flow of supplies.',
     ],
-    // 2. Russia — Putin, Medvedev, Shoigu
     RUS: [
-        'Vertical of Power — starts loaded with extra missiles.',
-        'Mobilization Decree — factories surge into overproduction.',
-        'General Winter — out-of-supply barely hurts.',
+        'Strategic Reserve — begin with extra stock for an early push.',
+        'Modernization Commission — each factory cycle produces more over time.',
+        'Emergency Ministry — crews outside supply lose less time.',
     ],
-    // 3. China — Xi, Li, Wang
     CHN: [
-        'Centralized Command — unified fire control lands cleaner hits.',
-        'State Capitalism — clears the austerity drag on gold.',
-        'Belt & Road — supply lines hold across the map.',
+        'Central Commission — coordinated units deal more damage.',
+        'Business Corridor — extra gold income offsets the national income penalty.',
+        'Silk Road Diplomacy — distant districts suffer a smaller supply penalty.',
     ],
-    // 4. Japan — Kishida, Abe, Ishiba
     JPN: [
-        'New Capitalism — government revenue runs steadier.',
-        'Abenomics & Rearm — punchier volleys behind the shield.',
-        'SDF Reform — thicker armor on every structure.',
+        'New Capitalism — higher income helps pay for a repair district.',
+        'Abenomics — gain damage to complement the national defense bonus.',
+        'Regional Revitalization — structures take less damage across all districts.',
     ],
-    // 5. Türkiye — Erdoğan, Kılıçdaroğlu, Akar
     TUR: [
-        "Sultan's Push — sharper damage cures the swarm's chip-shot problem.",
-        'Civic Economy — strong gold for a drone-and-dollars war.',
-        'Combined Arms — tighter fire-cycle tempo.',
+        'Century of Türkiye — increased damage rewards a busy opening.',
+        'Family Support Insurance — higher income makes steady expansion easier.',
+        'Joint Command — action cycles finish sooner.',
     ],
-    // 6. Iran — Khamenei, Pezeshkian, Salami
     IRN: [
-        'Supreme Leader — revolutionary doctrine gives volleys real bite.',
-        'Reformist Wing — eases sanctions, unfreezes the economy.',
-        'Quds Force — operate anywhere; supply barely matters.',
+        'Strategic Autonomy — gain damage while your opening reserves last and beyond.',
+        'Economic Renewal — higher gold income helps fund the next district.',
+        'Regional Network — reduce the time penalty outside supply.',
     ],
-    // 7. Finland — Stubb, Marin, Niinistö
     FIN: [
-        'NATO Integration — alliance training sharpens every volley.',
-        'Social-Democrat Budget — civic spending lifts gold income.',
-        'Cold Doctrine — drilled crews cycle faster.',
+        'Alliance Integration — stronger hits complement patient reserve play.',
+        'Welfare Budget — extra income gives you more to invest early.',
+        'Preparedness — shorten action cycles while reserves accumulate.',
     ],
-    // 8. Indonesia — Prabowo, Jokowi, SBY
     IDN: [
-        'Force Buildup — opens with +2 missiles loaded.',
-        'Infrastructure Drive — factories scale up output.',
-        'Naval Doctrine — finally puts real punch behind the volley.',
+        'Readiness Fund — start with extra stock while developing your first shoreline.',
+        'Maritime Highway — factories produce more per cycle on average.',
+        'Archipelago Strategy — extra damage rewards early contact.',
     ],
-    // 9. Switzerland — Amherd, Cassis, Berset
     SUI: [
-        'Defense Reform — clears the bureaucratic sluggishness.',
-        'Neutral Diplomacy — out-of-supply becomes a minor issue.',
-        "Private Banking — gold piles up faster than anyone's.",
+        'Federal Reform — shorter cycles offset the national delay.',
+        'Good Offices — reduce the cycle penalty beyond your borders of supply.',
+        'Cantonal Budget — higher income helps fund an early Vault.',
     ],
-    // 10. Saudi Arabia — Salman, MBS, Faisal
     KSA: [
-        'Royal Coordination — measured volleys land harder.',
-        'Vision 2030 — reform pivot snaps fire cycles into tempo.',
-        'Oil Diplomacy — out-of-supply pain greatly reduced.',
+        'Royal Coordination — increased damage complements the Guard.',
+        'Vision 2030 — finish action cycles sooner across the board.',
+        'Gulf Partnerships — distant units lose less time outside supply.',
     ],
-    // 11. Poland — Duda, Tusk, Morawiecki
     POL: [
-        'NATO Anchor — alliance funding lifts gold income.',
-        'EU Integration — defense industry rolls missiles in bulk.',
-        'Defense Industry — sharper hits on top of the opening salvo.',
+        'Atlantic Partnership — earn more gold while spending your starting reserve.',
+        'European Investment — higher average factory output sustains the next push.',
+        'Responsible Development — add damage to the starting stock advantage.',
     ],
-    // 12. Vietnam — Tô Lâm, Phạm Minh Chính, Nguyễn Phú Trọng
     VNM: [
-        'Doi Moi Military — modernization tightens every cycle.',
-        'Industrial Drive — clears the poverty trap on gold.',
-        "People's War — ambushes hit with ferocity.",
+        'Administrative Reform — shorter cycles help a dispersed economy.',
+        'Industrial Corridors — higher income offsets the national penalty.',
+        'Collective Resolve — extra damage complements resilient districts.',
     ],
-    // 13. UK — Starmer, Sunak, Johnson
     GBR: [
-        'Treasury First — careful planning lifts gold income.',
-        'Defense Spend — Treasury surge loads +2 missiles at start.',
-        '"Get It Done" — harder hits, tougher hide.',
+        'Fiscal Rules — earn extra gold each tick to fund the Treasury district.',
+        'Spending Review — take extra stock at deployment.',
+        'Get It Done — deal more damage and take less.',
     ],
-    // 14. Italy — Meloni, Mattarella, Draghi
     ITA: [
-        'Assertive Doctrine — Aster batteries put real teeth in shots.',
-        'Institutional Stability — factories hum on schedule.',
-        '"Whatever It Takes" — Draghi opens the treasury spigot.',
+        'Made in Italy — increased damage rewards coordinated production.',
+        'Institutional Continuity — higher average output from every factory.',
+        'Whatever It Takes — higher gold income funds the next investment.',
     ],
 };
 

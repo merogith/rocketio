@@ -29,7 +29,13 @@ import { FACTION_UNITS_BY_CODE, FACTION_UNIT_STATS } from './data/factionUnits.j
 import { TUTORIAL_PAGES } from './ui/tutorial.js';
 import { capture, saveCheckpoint, readCheckpoint, clearCheckpoint, restore } from './data/checkpoint.js';
 import { getMissionById, CAMPAIGN_MISSIONS, getTrainingOutcome } from './data/campaignData.js';
-import { loadCampaignProgress, canStartMission, markMissionBeaten } from './data/campaignProgress.js';
+import {
+    exportProgress,
+    mergeProgress,
+    loadCampaignProgress,
+    canStartMission,
+    markMissionBeaten,
+} from './data/campaignProgress.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
 import { OPENINGS } from './data/openings.js';
 import { initDuel } from './ui/duel.js';
@@ -37,14 +43,10 @@ import { registerOffline } from './ui/offline.js';
 import { Input } from './ui/input.js';
 import { formatInstructions, keyLabel } from './ui/instructions.js';
 import { updateAI, computeSharedAssessment } from './ai/ai.js';
+import { offerReading, stopReading, radioHeader } from './ui/radio.js';
 import { SFX } from './render/sfx.js';
 import { FACTIONS, getFaction, describeModsList, getPlayerMods } from './data/factions.js';
-import {
-    FACTION_BANNERS,
-    PLACEHOLDER_LEADER_PORTRAIT,
-    getSpecialUnitBlurb,
-    getLeaderPerkText,
-} from './ui/factionsDisplay.js';
+import { FACTION_BANNERS, leaderInsignia, getSpecialUnitBlurb, getLeaderPerkText } from './ui/factionsDisplay.js';
 // Side-effect import: wires up draggable/collapsible HUD panels once #app is shown.
 import './ui/uiPanels.js';
 
@@ -206,10 +208,14 @@ function syncCampaignBuildQuestPanel() {
     const c = game.campaign;
     syncStoryControls(c);
     if (c.objective) {
+        if (c.lastPhase && c.lastPhase !== c.objective.phase) SFX.cue('phase');
+        if (!c.lastReset && c.objective.reset) SFX.cue('loss');
+        c.lastReset = c.objective.reset;
+        c.lastPhase = c.objective.phase;
         const progress = c.objective.progress();
         campaignQuestPrimary.innerHTML = campaignLineToHtml(`**${progress}**`);
         campaignQuestHint.innerHTML = campaignLineToHtml(
-            [c.objective.reset, c.mission.objectiveHint].filter(Boolean).join(' · ')
+            [c.objective.reset, c.objective.warning, c.mission.objectiveHint].filter(Boolean).join(' · ')
         );
         return;
     }
@@ -327,7 +333,10 @@ function showCampaignBriefingInGame(m) {
             .map((p) => `<p class="cb-line">${campaignLineToHtml(p)}</p>`)
             .join('');
     }
+    document.getElementById('radio-credit').innerHTML = radioHeader(m.id);
     campaignBriefingOverlay.classList.remove('hidden');
+    offerReading(document.getElementById('read-briefing'), campaignBriefingBody);
+    SFX.cue([3, 9].includes(m.id) ? 'ferry' : 'call');
     if (game) {
         game.paused = true;
         pauseOverlay?.classList.remove('hidden');
@@ -335,6 +344,7 @@ function showCampaignBriefingInGame(m) {
 }
 
 function closeCampaignBriefingInGame() {
+    stopReading();
     campaignBriefingOverlay?.classList.add('hidden');
     if (game) {
         game.paused = false;
@@ -370,6 +380,7 @@ function startCampaignMission(missionId, checkpoint = null) {
     const playerName = ((nameInput?.value || '').trim() || 'ECLIPSE').toUpperCase();
     if (nameInput) nameInput.value = playerName;
 
+    stopReading();
     activeCampaign = { missionId: m.id };
     endReturnTarget = 'campaign';
     endShown = false;
@@ -813,6 +824,30 @@ document.getElementById('play-btn')?.addEventListener('click', () => {
 
 document.getElementById('quick-start-btn')?.addEventListener('click', () => startCampaignMission(1));
 
+const progressFile = document.getElementById('progress-file');
+const progressNotice = document.getElementById('progress-notice');
+document.getElementById('save-progress').onclick = () => {
+    const link = document.createElement('a');
+    link.download = 'Sentinel-progress.json';
+    link.href = URL.createObjectURL(new Blob([exportProgress()], { type: 'application/json' }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+document.getElementById('load-progress').onclick = () => progressFile.click();
+progressFile.onchange = async () => {
+    const file = progressFile.files[0];
+    if (!file) return;
+    try {
+        if (file.size > 4096) throw new Error('Oversized progress file');
+        const count = mergeProgress(await file.text());
+        renderCampaignMissionList();
+        progressNotice.textContent = 'Progress merged · ' + count + ' of 10 chapters cleared in sequence.';
+    } catch {
+        progressNotice.textContent = 'Choose a Sentinel progress file. Your existing chapters are unchanged.';
+    } finally {
+        progressFile.value = '';
+    }
+};
 campaignBackBtn?.addEventListener('click', () => {
     closeCampaignScreen();
     homepageEl.classList.remove('hidden');
@@ -1168,12 +1203,16 @@ canvas.addEventListener('mousemove', (e) => {
             renderer.hoverTile = tile || null;
             renderer.buildGhostType = selectedBuildType;
             renderer.buildGhostLevel = selectedBuildLevel;
-            if (selectedBuildType === 'MF') {
+            if (selectedBuildType === 'MF' || (selectedBuildType && game.campaign?.missionId === 8)) {
                 const price = document.getElementById('placement-price');
-                const { cost, rebate } = game.buildPreview(tile, 'MF', 1);
+                const { cost, rebate = 0 } = game.buildPreview(tile, selectedBuildType, 1);
+                const amount = cost ?? UNIT_STATS[selectedBuildType].levels[0].cost;
+                const remaining = (game.campaign?.objective?.budget ?? Infinity) - amount + rebate;
                 if (price)
                     price.textContent =
-                        `$${cost ?? UNIT_STATS.MF.levels[0].cost}` + (rebate ? ` (+$${rebate} back)` : '');
+                        `$${amount}` +
+                        (rebate ? ` (+$${rebate} back)` : '') +
+                        (remaining < 0 ? ' · Over allowance' : remaining < 425 ? ' · Below $425 for another post' : '');
             }
         }
 
@@ -1319,6 +1358,7 @@ window.addEventListener('blur', clearDragState);
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         clearDragState();
+        stopReading();
         if (
             game &&
             !game.paused &&
@@ -2537,7 +2577,6 @@ function buildPortraitSvg(player, size = 48) {
     const color = COLORS[player.portrait.colorKey] || '#888';
     const glyph = player.portrait.glyph || '';
     const initial = player.portrait.initial || '';
-    const half = size / 2;
     return `<svg viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">
         <defs>
             <linearGradient id="pg${player.id}" x1="0" y1="0" x2="0" y2="1">
@@ -2637,7 +2676,7 @@ function renderDiplomacyPanel() {
         const color = COLORS[`PLAYER${p.id}`] || '#888';
         const portraitSvg = buildPortraitSvg(p, 44);
 
-        let stanceHtml = '';
+        let stanceHtml;
         let actionsHtml = '';
 
         if (defeated) {
@@ -2919,6 +2958,7 @@ function maybeShowEndGame() {
 
 function applyTrainingOutcome(won) {
     trainingOutcome = game.campaign ? getTrainingOutcome(game.campaign.missionId, won) : null;
+    if (game.campaign) SFX.cue(won ? 'finish' : 'loss');
     const checkpointButton = document.getElementById('story-resume');
     const snapshot = !won && game.campaign && readCheckpoint(game.campaign.missionId);
     checkpointButton.classList.toggle('hidden', !snapshot);
@@ -2932,7 +2972,10 @@ function applyTrainingOutcome(won) {
     if (won && objective?.medal) trainingOutcome.title += ' · ' + objective.medal;
     if (!won && objective?.failure) trainingOutcome.message = objective.failure + ' ' + trainingOutcome.message;
     endRestart.textContent = trainingOutcome?.action || 'RETURN TO MENU';
+    const readEnd = document.getElementById('read-debrief');
+    readEnd.classList.add('hidden');
     if (trainingOutcome) {
+        offerReading(readEnd, endSub);
         endTitle.textContent = trainingOutcome.title;
         endSub.textContent = trainingOutcome.message.replace(/\*\*/g, '');
     }
@@ -2975,6 +3018,7 @@ document.getElementById('export-replay').addEventListener('click', () => {
 });
 
 endRestart.addEventListener('click', () => {
+    stopReading();
     const nextMissionId = trainingOutcome?.nextMissionId;
     const finishedTraining = trainingOutcome && nextMissionId === null;
     trainingOutcome = null;
@@ -3214,7 +3258,10 @@ function loop(time) {
             const dmgSnap = game.players[0].stats.damageTaken;
             const rawDamage = Math.max(0, dmgSnap - lastDamageTakenSample);
             lastDamageTakenSample = dmgSnap;
-            const combatBusy = Math.min(1, threat / 6) * 0.7 + Math.min(1, game.projectiles.length / 40) * 0.3;
+            const combatBusy =
+                Math.min(1, threat / 6) * 0.7 +
+                Math.min(1, game.projectiles.filter((projectile) => projectile.owner === game.humanId).length / 24) *
+                    0.3;
             const recentHit = rawDamage > 0 ? 0.4 : 0;
             musicIntensitySmoothed = musicIntensitySmoothed * 0.7 + Math.min(1, combatBusy + recentHit) * 0.3;
             SFX.setMusicIntensity(musicIntensitySmoothed);
@@ -3296,7 +3343,7 @@ function refreshHomeFactionBrief() {
     const ulL = document.getElementById('fb-leader');
     if (ulL) {
         ulL.innerHTML = '';
-        for (const line of fi === 0 && li === 0 ? ['+$80 once per match'] : describeModsList(L.mods || {})) {
+        for (const line of fi === 0 && li === 0 ? [] : describeModsList(L.mods || {})) {
             const li0 = document.createElement('li');
             li0.textContent = line;
             ulL.appendChild(li0);
@@ -3312,8 +3359,7 @@ function refreshHomeFactionBrief() {
     }
     const png = document.getElementById('fb-portrait');
     if (png) {
-        png.src = PLACEHOLDER_LEADER_PORTRAIT;
-        png.alt = L.name;
+        png.innerHTML = leaderInsignia(fi, li);
     }
     const lname = document.getElementById('fb-lname');
     if (lname) {
@@ -3321,9 +3367,10 @@ function refreshHomeFactionBrief() {
     }
     const comb = getPlayerMods(fi, li);
     const effLines = describeModsList({ ...comb, startMissiles: comb.startMissiles });
+    if (fi === 0 && li === 0) effLines.push('+$80 project grant');
     const mrg = document.getElementById('fb-merged');
     if (mrg) {
-        mrg.textContent = effLines.length ? 'Combined: ' + effLines.join(' · ') : 'Combined: baseline (no modifiers).';
+        mrg.textContent = effLines.length ? 'Combined · ' + effLines.join(' · ') : 'Standard base rates';
     }
 }
 

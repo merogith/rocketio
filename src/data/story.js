@@ -75,7 +75,8 @@ export function createStoryObjective(g, id) {
     const post = id === 6 ? place(9, 1, 1, 'B') : null;
     const target = () => Math.max(0, (waves[wave] ?? 0) - sum(served()) * 6);
     const government = (i) => homes[i].owner === i + 1 && homes[i].structure === originals[i];
-    const genuine = () => (now() < 180 ? 0 : 1);
+    const tides = [180, 330, 480];
+    const genuine = () => shift % 2;
     const percent = () => Math.floor((100 * land.filter((t) => t.influenceOwner === 1).length) / land.length);
     const duration = () => ({ 5: 20, 6: 45, 7: 60, 10: o.choice === 'mandate' ? 45 : 60 })[id];
     const holding = () => {
@@ -188,12 +189,13 @@ export function createStoryObjective(g, id) {
                 }
             } else if (id === 8 && supplied().every(Boolean)) return 'win';
             else if (id === 9 && time >= 180) {
-                if (!shift) {
-                    shift = 1;
-                    phase('switch');
+                if (time >= tides[shift]) {
+                    shift++;
+                    phase('tide' + shift);
                 }
                 outage = supplied()[genuine()] ? null : (outage ?? time);
-                if (outage !== null && time - outage >= 45) return fail('Ferry link lost at bay B.');
+                if (outage !== null && time - outage >= 45)
+                    return fail('Ferry link lost at bay ' + lamps[genuine()].label + '.');
                 if (time === deadline) return 'win';
             } else if (id === 10) {
                 const [a, b] = supplied();
@@ -258,11 +260,10 @@ export function createStoryObjective(g, id) {
                             .map((v, i) => lamps[i].label + ' ' + (!v ? '?' : i === genuine() ? 'live' : '•• repeat'))
                             .join(' · ') +
                         ' · ' +
-                        (t < 180
-                            ? 'Switch in ' + (180 - t) + 's'
-                            : outage !== null
-                              ? 'Outage ' + (t - outage) + '/45s'
-                              : 'Linked') +
+                        (outage !== null
+                            ? 'Outage ' + (t - outage) + '/45s'
+                            : (shift ? 'Linked · ' : '') +
+                              (shift < tides.length ? 'Tide in ' + (tides[shift] - t) + 's' : 'Final crossing')) +
                         ' · ' +
                         left
                     );
@@ -284,6 +285,14 @@ export function createStoryObjective(g, id) {
                         left
                     );
             }
+        },
+        get warning() {
+            if (id !== 8) return '';
+            // Cheapest new supply source costs $425. An existing first-tier
+            // Barracks upgrade costs more. A sale or undo can recover a route.
+            if (o.budget < 425 && !supplied().every(Boolean))
+                return 'No budget for another post. Sell or undo an order.';
+            return '';
         },
         get ending() {
             return ENDINGS[o.choice];

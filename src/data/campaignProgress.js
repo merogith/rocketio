@@ -76,6 +76,29 @@ export function markMissionBeaten(missionId) {
     return state;
 }
 
+// Portable unlocks contain no player identity, browser settings, or room data.
+// Device-specific mid-chapter checkpoints stay on that device.
+export function exportProgress() {
+    return JSON.stringify({ game: 'RocketIO', campaign: 'sentinel', ...loadCampaignProgress() });
+}
+export function mergeProgress(text) {
+    const data = JSON.parse(text);
+    if (
+        data?.game !== 'RocketIO' ||
+        data.campaign !== 'sentinel' ||
+        data.v !== 1 ||
+        !Array.isArray(data.beaten) ||
+        data.beaten.length > MAX_ID + 1 ||
+        !data.beaten.length ||
+        data.beaten.some((v) => typeof v !== 'boolean')
+    )
+        throw new Error('Unrecognized progress');
+    const local = loadCampaignProgress();
+    for (let i = 1; i <= MAX_ID; i++) local.beaten[i] ||= data.beaten[i] === true;
+    saveCampaignProgress(local);
+    return getClearedPrefixLength(local.beaten);
+}
+
 export function clearCampaignProgress() {
     writeLocal(STORAGE_KEY, null);
 }

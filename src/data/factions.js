@@ -52,7 +52,7 @@ export function describeModsList(m) {
     }
     const o = m.outSupplyMult;
     if (o != null && Math.abs(o - 1) > 1e-4) {
-        lines.push(`Supply resilience ${fmt((1 - o) * 100)}`);
+        lines.push(`Out-of-supply penalty ${fmt((o - 1) * 100)}`);
     }
     const sm = m.startMissiles;
     if (sm != null && (sm | 0) !== 0) {

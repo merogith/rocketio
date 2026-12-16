@@ -46,14 +46,6 @@ function saveSettings() {
     writeLocal('rocketio.settings', JSON.stringify(settings));
 }
 
-function codeToReverse() {
-    const map = {};
-    for (const action in keybinds) {
-        map[keybinds[action]] = action;
-    }
-    return map;
-}
-
 function onKeyDown(e) {
     const code = e.code;
 

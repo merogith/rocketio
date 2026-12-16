@@ -51,6 +51,10 @@ try {
     await page.getByText('Available offline', { exact: true }).waitFor();
     assert.equal(await page.locator('#offline-status').getAttribute('title'), version);
     await page.click('#campaign-btn');
+    const [backup] = await Promise.all([page.waitForEvent('download'), page.click('#save-progress')]);
+    await page.evaluate(() => localStorage.removeItem('rocketio_campaign_v1'));
+    await page.setInputFiles('#progress-file', await backup.path());
+    await page.getByText('Progress merged', { exact: false }).waitFor();
     await page.locator('.campaign-mission-item').nth(2).click();
     await page.click('#campaign-briefing-begin');
     assert.match(await page.locator('#campaign-quest-primary').innerText(), /FERRY 6/);

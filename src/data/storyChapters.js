@@ -84,8 +84,8 @@ export const STORY_CHAPTERS = [
         'BAIT',
         'The borrowed voice',
         'Ivo — “Two calls. Same voice. Only one of them knows the tide.”',
-        'Survey the bays. A repeating double pulse is a recording. The genuine signal can switch at **3:00**. From then until the last ferry at **10:00**, a continuous 45-second supply outage sinks the genuine relay.',
-        'Scout or cover both bays. Watch the captions after the switch. Restore supply to reset the outage.',
+        'Survey the bays. A repeating double pulse is a recording. The genuine signal changes bays with the tide at **3:00, 5:30 and 8:00**. From then until the last ferry at **10:00**, a continuous 45-second supply outage sinks the genuine relay.',
+        'Scout or cover both bays. Watch the captions after each tide. Restore supply to reset the outage.',
         'Ivo — “The recording came from our own counting station. The Compact is offering to transmit the ledger. We have until dawn.”',
         'Ivo — “The relay went dark. Cover both bays or leave room to extend to the new signal.”',
         { mapStyle: 'inland_sea', seed: 8 }

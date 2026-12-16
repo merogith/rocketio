@@ -60,7 +60,11 @@ const routes = [
     [8, 'use chains', [...north, ...south, ...east, 2]],
     [8, 'upgrade the hub', [['B', 1, 2], ['upgrade', 1, 2], ...north, ...south, 2]],
     [9, 'cover both shores', [['B', 8, 1], ['B', 11, -1], ['B', -9, 10], ['B', -12, 10], 600]],
-    [9, 'adapt after confirmation', [['RC', -9, 10], 183, ['PT', -7, 8], ['upgrade', -7, 8], 600]],
+    [
+        9,
+        'adapt after confirmation',
+        [['RC', -9, 10], 183, ['PT', -7, 8], ['upgrade', -7, 8], 333, ['PT', 7, 1], ['upgrade', 7, 1], 600],
+    ],
     [10, 'accord', [...east, 1, ...north, 2, 'accord', 10, ...south, 75]],
     [
         10,

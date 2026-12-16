@@ -278,20 +278,26 @@ body {
     font-weight: 800;
 }
 .faction-brief .fb-sub {
-    font-size: 0.78rem;
-    color: rgba(180, 220, 255, 0.85);
+    font-size: 0.87rem;
+    color: #eef7ff;
+    text-shadow: 0 1px 3px #001324;
     margin-top: 4px;
 }
 .faction-brief .fb-body {
     display: grid;
-    grid-template-columns: 1fr 1fr 1.1fr;
-    gap: 10px;
-    margin-bottom: 10px;
+    gap: 12px;
+    margin-bottom: 12px;
 }
-@media (max-width: 700px) {
-    .faction-brief .fb-body {
-        grid-template-columns: 1fr;
-    }
+.faction-brief .fb-col:first-child .fb-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    list-style: none;
+    padding: 0;
+}
+.faction-brief .fb-col:not(:first-child) {
+    padding-top: 10px;
+    border-top: 1px solid rgba(180, 214, 240, 0.13);
 }
 .faction-brief .fb-h4 {
     margin: 0 0 6px;
@@ -306,19 +312,16 @@ body {
 .faction-brief .fb-list {
     margin: 0;
     padding-left: 1.1em;
-    font-size: 0.78rem;
-    line-height: 1.4;
-    color: rgba(220, 235, 255, 0.9);
-}
-.faction-brief .fb-list li {
-    margin: 0.2em 0;
+    font-size: 0.88rem;
+    line-height: 1.38;
+    color: #a4eaff;
 }
 .faction-brief .fb-para,
 .faction-brief .fb-lore {
-    font-size: 0.78rem;
-    line-height: 1.45;
-    color: rgba(210, 230, 255, 0.92);
-    margin: 0 0 6px;
+    font-size: 0.91rem;
+    line-height: 1.38;
+    color: #deedff;
+    margin: 0 0 4px;
     white-space: pre-line;
 }
 .faction-brief .fb-leader-card {
@@ -2408,6 +2411,7 @@ h3 {
     inset: 0;
 }
 .campaign-briefing-box {
+    padding: 22px 24px;
     position: relative;
     z-index: 1;
     max-width: 520px;
@@ -2422,7 +2426,7 @@ h3 {
     letter-spacing: 2px;
 }
 .campaign-briefing-body {
-    font-size: 0.95rem;
+    font-size: 1.04rem;
     line-height: 1.5;
     color: #d0d8e2;
 }
@@ -2465,8 +2469,8 @@ h3 {
     color: #fff;
 }
 .cq-hint {
-    color: var(--text-dim);
-    font-size: 0.75rem;
+    color: #c2d7e8;
+    font-size: 0.85rem;
     margin-top: 8px;
 }
 .cq-hint.hidden {
@@ -2690,8 +2694,12 @@ h3 {
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    #loading-overlay .loading-spinner {
-        animation-duration: 2.4s;
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
     }
 }
 
@@ -2868,4 +2876,24 @@ h3 {
         top: 98px;
         max-width: 230px;
     }
+}
+.radio-credit {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font:
+        700 16px Rajdhani,
+        sans-serif;
+    margin-bottom: 12px;
+}
+.radio-credit small {
+    display: block;
+    color: #abc3dc;
+    font:
+        11px 'JetBrains Mono',
+        monospace;
+    letter-spacing: 1px;
+}
+.read-radio {
+    margin-bottom: 10px;
 }

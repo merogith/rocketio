@@ -4,7 +4,13 @@ import { Game } from '../src/core/game.js';
 import { getEffectiveMapRadius, UNIT_STATS } from '../src/core/constants.js';
 import { CAMPAIGN_MISSIONS, getTrainingOutcome } from '../src/data/campaignData.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from '../src/data/campaignScenarios.js';
-import { canStartMission, loadCampaignProgress, markMissionBeaten } from '../src/data/campaignProgress.js';
+import {
+    exportProgress,
+    mergeProgress,
+    canStartMission,
+    loadCampaignProgress,
+    markMissionBeaten,
+} from '../src/data/campaignProgress.js';
 import { formatInstructions, keyLabel } from '../src/ui/instructions.js';
 
 function seededWorld(mission, seed) {
@@ -79,6 +85,19 @@ describe('Sentinel training', () => {
         expect(getTrainingOutcome(2, false)).toMatchObject({ action: 'RETRY OPERATION', nextMissionId: 2 });
     });
 
+    it('merges portable progress without erasing local unlocks or accepting malformed files', () => {
+        markMissionBeaten(1);
+        const first = exportProgress();
+        markMissionBeaten(2);
+        expect(mergeProgress(first)).toBe(2);
+        expect(() => mergeProgress('[]')).toThrow();
+        expect(() => mergeProgress(JSON.stringify({ ...JSON.parse(first), beaten: ['true'] }))).toThrow();
+        expect(loadCampaignProgress().beaten[2]).toBe(true);
+        const two = exportProgress();
+        localStorage.removeItem('rocketio_campaign_v1');
+        expect(mergeProgress(two)).toBe(2);
+        expect(canStartMission(3, loadCampaignProgress().beaten)).toBe(true);
+    });
     it('uses current bindings in briefing, objectives and tutorial instructions', () => {
         const bindings = { build_RL: 'KeyR', build_AAS: 'KeyA', build_B: 'KeyB' };
         const text = [...CAMPAIGN_MISSIONS[1].briefingLines, CAMPAIGN_MISSIONS[1].objectivePrimary].join(' ');
