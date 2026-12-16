@@ -2767,3 +2767,91 @@ h3 {
     pointer-events: none;
     font: 600 1rem var(--font-ui);
 }
+#duel,
+#duel-panel,
+#duel-board {
+    position: fixed;
+    inset: 0;
+    background: #060e19;
+}
+#duel {
+    z-index: 2000;
+}
+#duel-panel {
+    display: grid;
+    place-items: center;
+    background: rgba(3, 10, 19, 0.78);
+}
+#duel-panel .menu-card {
+    max-width: 500px;
+    text-align: center;
+    font-size: 1.15rem;
+}
+#invite-label {
+    font: 700 1.25rem var(--font-mono);
+    color: var(--accent-blue);
+    user-select: text;
+    letter-spacing: 2px;
+}
+#room-setup {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+#room-setup p {
+    grid-column: span 2;
+}
+#room-setup select,
+#room-setup input {
+    min-width: 0;
+    color: white;
+    background: #0a1a2c;
+    border: 1px solid #225679;
+    padding: 10px;
+}
+#duel-error {
+    color: #ffcb83;
+}
+#duel-hud header,
+#duel-hud footer,
+#duel-cards {
+    position: fixed;
+    padding: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+#duel-hud header,
+#duel-hud footer {
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    background: #061322eb;
+}
+#duel-hud header {
+    top: 12px;
+}
+#duel-hud footer {
+    bottom: 12px;
+    flex-direction: column;
+}
+#duel-feedback {
+    color: var(--accent-gold);
+}
+#duel-cards {
+    top: 80px;
+    bottom: 15px;
+    left: 15px;
+    flex-direction: column;
+    overflow: auto;
+    width: 220px;
+}
+#duel-cards button {
+    width: 100%;
+    white-space: normal;
+    flex: none;
+    text-align: left;
+}
+#duel button:disabled {
+    opacity: 0.55;
+}

@@ -41,6 +41,36 @@
             </div>
         </div>
 
+        <section id="duel" class="hidden" aria-label="Private match">
+            <canvas id="duel-board" class="hidden"></canvas>
+            <div id="duel-hud" class="hidden">
+                <header class="glass">
+                    <b id="duel-economy"></b><button id="duel-center" class="option-btn">Center</button
+                    ><button class="option-btn" id="duel-surrender">Surrender</button>
+                </header>
+                <aside id="duel-cards" class="glass"></aside>
+                <footer class="glass">
+                    <p id="duel-info"></p>
+                    <p id="duel-feedback" role="status"></p>
+                    <div id="duel-actions" class="hidden">
+                        <button class="option-btn" id="duel-upgrade">Upgrade</button
+                        ><button class="option-btn" id="duel-rush">Rush</button
+                        ><button class="option-btn" id="duel-clear">Auto</button
+                        ><button class="option-btn" id="duel-sell">Sell</button>
+                    </div>
+                </footer>
+            </div>
+            <div id="duel-panel">
+                <div class="menu-card">
+                    <h2 id="duel-heading"></h2>
+                    <p id="duel-rule"></p>
+                    <p id="invite-row">Invite code <strong id="invite-label"></strong></p>
+                    <p id="duel-players"></p>
+                    <button class="play-button" id="duel-ready">Ready</button
+                    ><button class="option-btn" id="duel-exit">Leave room</button>
+                </div>
+            </div>
+        </section>
         <!-- ==================== HOMEPAGE ==================== -->
         <div id="homepage">
             <div class="stars"></div>
@@ -58,6 +88,18 @@
                         Supply an attack, intercept a salvo and guide Ferry 6 through three training operations.
                         Keyboard and mouse recommended.
                     </p>
+                    <button id="rooms-toggle" class="tutorial-button">PRIVATE 1v1</button>
+                    <div id="room-setup" class="hidden">
+                        <p>Choose your nation and leader below. Both players need the same room server.</p>
+                        <select id="duel-map" aria-label="Room map">
+                            <option value="pangaea">Pangaea</option>
+                            <option value="inland_sea">Inland Sea</option>
+                        </select>
+                        <button class="option-btn" id="create-duel">Create room</button>
+                        <input id="invite" aria-label="Invite code" maxlength="12" placeholder="Invite code" />
+                        <button class="option-btn" id="join-duel">Join room</button>
+                        <p id="duel-error" role="status"></p>
+                    </div>
                     <h2 class="campaign-mission-h3">CUSTOM SKIRMISH</h2>
                     <div class="input-group">
                         <label for="player-name">COMMANDER NAME</label>

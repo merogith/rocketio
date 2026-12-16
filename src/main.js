@@ -31,6 +31,7 @@ import { getMissionById, CAMPAIGN_MISSIONS, getTrainingOutcome } from './data/ca
 import { loadCampaignProgress, canStartMission, markMissionBeaten } from './data/campaignProgress.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
 import { OPENINGS } from './data/openings.js';
+import { initDuel } from './ui/duel.js';
 import { registerOffline } from './ui/offline.js';
 import { Input } from './ui/input.js';
 import { formatInstructions, keyLabel } from './ui/instructions.js';
@@ -622,6 +623,7 @@ function isAttacker(tile) {
 // ============================================================================
 Input.init();
 registerOffline();
+initDuel();
 
 // ============================================================================
 //  HOMEPAGE WIRING

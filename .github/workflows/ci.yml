@@ -37,6 +37,11 @@ jobs:
           CHROMIUM_PATH: /usr/bin/google-chrome
         run: npm run test:offline
 
+      - name: Verify two-player rooms and reconnects
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: npm run test:rooms
+
       - name: Assemble offline playtest
         run: |
           python3 tools/package-offline.py
