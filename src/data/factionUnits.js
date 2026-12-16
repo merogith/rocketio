@@ -473,6 +473,15 @@ export const FACTION_UNIT_STATS = {
         ] },
 };
 
+// All consumers (queue, debit, HUD and bots) read the same per-cycle cost.
+// Ground cards use no shared stock. Passive and preloaded cards also work at zero.
+for (const unit of Object.values(FACTION_UNIT_STATS)) {
+    if(unit.category!=='off' && unit.category!=='nav') continue;
+    for(const level of unit.levels) {
+        level.missilesPerShot ??= level.preStock!=null || !level.projectiles ? 0 : 1;
+    }
+}
+
 /**
  * Per-faction list of unit IDs in build-panel category order.
  * Indexed by FACTIONS[i].code in factions.js.

@@ -32,7 +32,7 @@ export class Hex {
     }
 }
 
-function mulberry32(seed) {
+export function mulberry32(seed) {
     return function () {
         seed |= 0;
         seed = (seed + 0x6d2b79f5) | 0;

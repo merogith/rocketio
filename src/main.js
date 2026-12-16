@@ -31,7 +31,7 @@ import { loadCampaignProgress, canStartMission, markMissionBeaten } from './data
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
 import { Input } from './ui/input.js';
 import { formatInstructions, keyLabel } from './ui/instructions.js';
-import { updateAI } from './ai/ai.js';
+import { updateAI, computeSharedAssessment } from './ai/ai.js';
 import { SFX } from './render/sfx.js';
 import { FACTIONS, getFaction, describeModsList, getPlayerMods } from './data/factions.js';
 import {
@@ -985,6 +985,7 @@ document.addEventListener('fullscreenchange', () => {
 // ============================================================================
 canvas.addEventListener('mousedown', (e) => {
     if (!game) return;
+    if (game.ended) return;
     // While paused, allow build placement (and right-click to cancel build mode);
     // construction progress is naturally frozen because game.gameTime doesn't advance.
     if (game.paused && !selectedBuildType && !(e.button === 2)) return;
@@ -1001,55 +1002,7 @@ canvas.addEventListener('mousedown', (e) => {
                 } else {
                     const success = game.buildStructure(tile, selectedBuildType, 1);
                     if (!success) {
-                        if (NAVY_BUILD_TYPES_UI.has(selectedBuildType)) {
-                            const nDef = UNIT_STATS[selectedBuildType];
-                            const nCost = nDef?.levels?.[0]?.cost ?? 0;
-                            if (tile.buildable) {
-                                showNoti(
-                                    'Navy: not on land — only on your owned, uncontested water (claim with Government, M3, or Port influence)',
-                                    'error'
-                                );
-                            } else if (tile.contested) {
-                                showNoti('Navy: that water is contested', 'error');
-                            } else if (tile.owner !== 1) {
-                                showNoti(
-                                    'Navy: need water you control. Build a Port on the coast or push Government/M3 influence over it',
-                                    'error'
-                                );
-                            } else if (tile.structure) {
-                                showNoti('That hex already has a structure', 'error');
-                            } else if (game.players[0].gold < nCost) {
-                                showNoti('Insufficient gold', 'error');
-                            } else {
-                                showNoti('Cannot place navy here', 'error');
-                            }
-                        } else if (selectedBuildType === 'PT') {
-                            const ptCost = UNIT_STATS.PT?.levels?.[0]?.cost ?? 0;
-                            if (!tile.buildable) {
-                                showNoti('Port: must build on coastal land (next to water)', 'error');
-                            } else if (!game.isCoastalLand(tile)) {
-                                showNoti('Port: not coastal — pick land that touches the sea', 'error');
-                            } else if (tile.contested) {
-                                showNoti('Port: tile is contested', 'error');
-                            } else if (tile.structure) {
-                                showNoti('That hex already has a structure', 'error');
-                            } else if (tile.owner !== 1) {
-                                showNoti('Port: must build on your own coastal land', 'error');
-                            } else if (game.players[0].gold < ptCost) {
-                                showNoti('Insufficient gold', 'error');
-                            } else {
-                                showNoti('Cannot place port here', 'error');
-                            }
-                        } else if (!tile.buildable) {
-                            showNoti("Can't build on water", 'error');
-                        } else if (tile.contested) showNoti('Tile is contested', 'error');
-                        else if (selectedBuildType === 'M' && !game.isVisibleTo(tile, 1))
-                            showNoti('No vision — need a structure nearby', 'error');
-                        else if (selectedBuildType === 'M' && tile.owner && tile.owner !== 1)
-                            showNoti('Militia: your territory or neutral only', 'error');
-                        else if (tile.owner !== 1 && selectedBuildType !== 'M')
-                            showNoti('Must build on your territory', 'error');
-                        else showNoti('Insufficient gold, limit reached, or occupied', 'error');
+                        showNoti(game.buildPreview(tile, selectedBuildType, 1).reason, 'error');
                     } else {
                         const m1n = m1OnBuildPlaced(game, selectedBuildType, tile, true);
                         game.recomputeFog();
@@ -1144,6 +1097,13 @@ canvas.addEventListener('mousemove', (e) => {
             renderer.hoverTile = tile || null;
             renderer.buildGhostType = selectedBuildType;
             renderer.buildGhostLevel = selectedBuildLevel;
+            if (selectedBuildType === 'MF') {
+                const price = document.getElementById('placement-price');
+                const { cost, rebate } = game.buildPreview(tile, 'MF', 1);
+                if (price)
+                    price.textContent =
+                        `$${cost ?? UNIT_STATS.MF.levels[0].cost}` + (rebate ? ` (+$${rebate} back)` : '');
+            }
         }
 
         if (
@@ -1158,8 +1118,8 @@ canvas.addEventListener('mousemove', (e) => {
                 dragPaintedHexes.add(key);
                 const ok = game.buildStructure(tile, selectedBuildType, 1);
                 if (!ok && !dragPaintWarned) {
-                    const def = UNIT_STATS[selectedBuildType];
-                    if (def && game.players[0].gold < def.levels[0].cost) {
+                    const { cost } = game.buildPreview(tile, selectedBuildType, 1);
+                    if (cost != null && game.players[0].gold < cost) {
                         showNoti('Out of gold', 'error');
                         dragPaintWarned = true;
                     }
@@ -1190,12 +1150,12 @@ canvas.addEventListener('mouseup', (e) => {
         const hex = grid.pixelToHex(worldPos.x, worldPos.y);
         const targetTile = grid.getTile(hex.q, hex.r);
 
-        if (targetTile && targetTile !== src) {
+        if (src?.structure && targetTile && targetTile !== src) {
             if (Hex.distance(src, targetTile) <= src.structure.stats.range) {
                 if (game.setAssignedTarget(src, targetTile)) {
                     showNoti(`Target locked: (${targetTile.q}, ${targetTile.r})`, 'success');
                     selectTile(src);
-                }
+                } else showNoti('Choose a visible enemy structure', 'error');
             } else {
                 showNoti('Target out of range', 'error');
             }
@@ -1678,12 +1638,16 @@ buildBtns.forEach((btn) => {
         const hint =
             type === 'M'
                 ? 'PLACE on a VISIBLE tile you own or neutral land'
-                : NAVY_BUILD_TYPES_UI.has(type)
-                  ? 'PLACE on your owned, uncontested water'
-                  : type === 'PT'
-                    ? 'PLACE on your coastal land (touching water)'
-                    : 'PLACE on your own territory (land)';
-        buildModeBanner.innerHTML = `<b>${label}</b> — ${costStr} <span class="dim">· ${hint} · ESC to cancel</span>`;
+                : type === 'POL_NAV'
+                  ? 'PLACE on owned water or coastal land'
+                  : type === 'SUI_NAV'
+                    ? 'PLACE on owned water within four hexes of friendly land'
+                    : NAVY_BUILD_TYPES_UI.has(type)
+                      ? 'PLACE on your owned, uncontested water'
+                      : type === 'PT'
+                        ? 'PLACE on your coastal land (touching water)'
+                        : 'PLACE on your own territory (land)';
+        buildModeBanner.innerHTML = `<b>${label}</b> — <span id="placement-price">${costStr}</span> <span class="dim">· ${hint} · ESC to cancel</span>`;
         buildModeBanner.classList.remove('hidden');
     });
 
@@ -2205,7 +2169,7 @@ function selectTile(tile) {
     if (stats.damage != null) statRows.push(infoStatRow('Damage / hit', String(stats.damage)));
     const dps = computeStructureDps(stats);
     if (dps != null) statRows.push(infoStatRow('DPS (max HP)', dps.toFixed(1)));
-    if ((stype === 'RL' || stype === 'AB') && stats.missilesPerShot != null) {
+    if (stats.missilesPerShot > 0) {
         statRows.push(infoStatRow('Missiles / shot', String(stats.missilesPerShot)));
     }
     if (stats.projectiles > 1) statRows.push(infoStatRow('Projectiles / volley', String(stats.projectiles)));
@@ -2233,19 +2197,23 @@ function selectTile(tile) {
             infoStatRow('Recharge', `${(stats.rechargeInterval / 1000).toFixed(1)}s ×${stats.missilesRecharged || 1}`)
         );
     } else if (stats.produceInterval && stype === 'MF') {
-        const raw = stats.missilesProduced || 0;
-        const eff = Math.floor(raw * GAME_CONFIG.MF_GLOBAL_PRODUCTION_MULT);
-        statRows.push(infoStatRow('Cycle', `${(stats.produceInterval / 1000).toFixed(1)}s`));
-        statRows.push(
-            infoStatRow(
-                'Missiles / cycle',
-                `${eff} <span class="dim">(${raw}×${GAME_CONFIG.MF_GLOBAL_PRODUCTION_MULT})</span>`
-            )
-        );
+        const batch = game.factoryBatch(tile);
+        statRows.push(infoStatRow('Cycle', ((stats.produceInterval * game.effFor(tile)) / 1000).toFixed(1) + 's'));
+        statRows.push(infoStatRow('Average / cycle', batch.average.toFixed(2)));
+        statRows.push(infoStatRow('Next batch', String(batch.next)));
     } else if (stats.produceInterval) {
         statRows.push(infoStatRow('Cycle', `${(stats.produceInterval / 1000).toFixed(1)}s`));
     }
-    if (stype === 'AAS') {
+    if (stats.preStock != null)
+        statRows.push(infoStatRow('Local cycles left', String(stats.preStock - (tile.structure._preStockUsed ?? 0))));
+    if (stats.vaultCap)
+        statRows.push(
+            infoStatRow(
+                'Stored until full or sold',
+                Math.floor(tile.structure._vaultStored ?? 0) + ' / ' + stats.vaultCap
+            )
+        );
+    if (stats.chargeCap) {
         statRows.push(infoStatRow('Charges', `${tile.structure.charge || 0} / ${stats.chargeCap || 10}`));
     }
 
@@ -2349,10 +2317,7 @@ function selectTile(tile) {
         };
 
         demolishBtn.classList.remove('hidden');
-        let totalCost = def.levels[0]?.cost || 0;
-        for (let i = 1; i <= tile.structure.level; i++)
-            totalCost += Math.floor((def.levels[i]?.cost || 0) * GAME_CONFIG.UPGRADE_COST_MULT);
-        const refund = Math.floor(totalCost * GAME_CONFIG.DEMOLISH_REFUND_MULT);
+        const refund = game.demolitionRefund(tile);
         demolishBtn.innerText = `DEMOLISH (+$${refund})`;
         demolishBtn.onclick = () => {
             const r = game.demolishStructure(tile, 1);
@@ -2393,10 +2358,7 @@ function showMultiSelectPanel() {
             allUpgradable = false;
         }
 
-        let totalCost = def.levels[0]?.cost || 0;
-        for (let i = 1; i <= tile.structure.level; i++)
-            totalCost += Math.floor((def.levels[i]?.cost || 0) * GAME_CONFIG.UPGRADE_COST_MULT);
-        totalDemolishRefund += Math.floor(totalCost * GAME_CONFIG.DEMOLISH_REFUND_MULT);
+        totalDemolishRefund += game.demolitionRefund(tile);
     }
 
     const typeList = Object.entries(types)
@@ -2829,28 +2791,31 @@ function computeThreat() {
 // ============================================================================
 let endShown = false;
 let endOutcomeAt = 0;
-const END_DELAY_MS = 6000;
+const END_DELAY_MS = 1200;
 function maybeShowEndGame() {
     if (!game || endShown) return;
     const nowReal = performance.now();
-    const outcome = game.winner ? 'over' : game.defeated.has(1) ? 'defeat' : null;
+    const outcome = game.draw ? 'draw' : game.winner ? 'over' : game.defeated.has(1) ? 'defeat' : null;
     if (!outcome) {
         endOutcomeAt = 0;
         return;
     }
     if (endOutcomeAt === 0) {
         endOutcomeAt = nowReal;
-        showNoti(
-            outcome === 'defeat'
-                ? 'Your forces have fallen. Watching the battlefield…'
-                : 'The theatre is decided. Final sweep…',
-            'info'
-        );
+        showNoti(outcome === 'defeat' ? 'Your forces have fallen.' : 'The theatre is decided. Final sweep…', 'info');
         return;
     }
     if (nowReal - endOutcomeAt < END_DELAY_MS) return;
 
-    if (game.winner) {
+    if (game.draw) {
+        endShown = true;
+        endTitle.textContent = 'DRAW';
+        endTitle.className = 'end-title';
+        endSub.textContent = 'Simultaneous result.';
+        applyTrainingOutcome(false);
+        renderEndStats();
+        endOverlay.classList.remove('hidden');
+    } else if (game.winner) {
         endShown = true;
         const coWinners = Array.isArray(game.coWinners) ? game.coWinners : null;
         const humanWon = coWinners ? coWinners.includes(1) : game.winner === 1;
@@ -3087,14 +3052,13 @@ minimapStatsNextBtn?.addEventListener('click', (e) => {
 
 let lastBuildRefresh = 0;
 function loop(time) {
-    handleInput();
+    if (!appEl.classList.contains('hidden') && !game?.ended) handleInput();
     Input.clearFrame();
 
-    if (game) {
-        game.update(time);
-        if (!game.campaign?.freezeEnemyAi) {
-            updateAI(game, game.gameTime);
-        }
+    if (game && !appEl.classList.contains('hidden')) {
+        game.update(time, updateAI);
+        // Training can freeze bots without freezing the economy readout.
+        computeSharedAssessment(game);
         renderer.multiSelected = multiSelected;
         renderer.render(game);
         renderer.renderMinimap(miniCanvas, game);
@@ -3119,7 +3083,7 @@ function loop(time) {
         const mc = shared?.missileCons?.get(p1.id) ?? 0;
         missileRateEl.innerText = `+${mp.toFixed(1)}/s · -${mc.toFixed(1)}/s`;
         missileRateEl.title =
-            'Missiles per second: produced (factories) · max consumption (rocket launchers + air bases, if firing continuously)';
+            'Average missiles per second from active factories · maximum shared demand at continuous use';
 
         refreshMinimapStatsOverlay();
 
@@ -3179,7 +3143,7 @@ function loop(time) {
         if (game.selectedTile && !infoPanel.classList.contains('hidden') && time - lastInfoRefresh > 250) {
             const t = game.selectedTile;
             const hash = t.structure
-                ? `${t.owner}|${t.contested ? 1 : 0}|${t.structure.type}|${t.structure.level}|${Math.round(t.hp)}|${t.maxHp}|${t.structure.target ? t.structure.target.q + ',' + t.structure.target.r : '-'}|${t.structure.charge ?? ''}|${t.structure.missilesProduced ?? ''}|${t.structure.displayName || ''}`
+                ? `${t.owner}|${t.contested ? 1 : 0}|${t.structure.type}|${t.structure.level}|${Math.round(t.hp)}|${t.maxHp}|${t.structure.target ? t.structure.target.q + ',' + t.structure.target.r : '-'}|${t.structure.charge ?? ''}|${t.structure.productionRemainder ?? t.structure._vaultStored ?? t.structure._preStockUsed ?? ''}|${t.structure.displayName || ''}`
                 : `${t.owner}|${t.contested ? 1 : 0}|empty`;
             if (hash !== _lastInfoHash) {
                 selectTile(t);

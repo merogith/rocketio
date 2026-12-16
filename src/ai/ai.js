@@ -86,12 +86,12 @@ function tileKey(t) {
     return `${t.q},${t.r}`;
 }
 
-function weightedPick(weights) {
+function weightedPick(game, weights) {
     const keys = Object.keys(weights);
     let total = 0;
     for (const k of keys) total += weights[k];
     if (total <= 0) return keys[0];
-    let r = Math.random() * total;
+    let r = game.aiRandom() * total;
     for (const k of keys) {
         r -= weights[k];
         if (r <= 0) return k;
@@ -370,7 +370,7 @@ function phasedGovNeed(targetG, phase) {
 // ============================================================================
 //  GLOBAL ASSESSMENT (shared across AIs in a single frame)
 // ============================================================================
-function computeSharedAssessment(game) {
+export function computeSharedAssessment(game) {
     const cached = game._aiShared;
     if (cached && cached.time === game.gameTime) return cached;
 
@@ -407,16 +407,9 @@ function computeSharedAssessment(game) {
                 const ms = s.stats;
                 const eff = game.effFor(tile);
                 const sec = (ms.produceInterval * eff) / 1000;
-                missileProd.set(pid, missileProd.get(pid) + ms.missilesProduced / sec);
+                missileProd.set(pid, missileProd.get(pid) + game.factoryBatch(tile).average / sec);
             }
-            if (
-                s.type === 'RL' ||
-                s.type === 'AB' ||
-                s.type === 'DDG' ||
-                s.type === 'SSG' ||
-                s.type === 'CV' ||
-                s.type === 'ICBM'
-            ) {
+            if (s.stats.missilesPerShot > 0) {
                 const ms = s.stats;
                 const eff = game.effFor(tile);
                 const sec = (ms.interval * eff) / 1000;
@@ -700,12 +693,13 @@ function detectPhase(game, p, snap, shared) {
 //  MAIN ENTRY POINT
 // ============================================================================
 export function updateAI(game, time) {
+    if (game.paused || game.ended || game.campaign?.freezeEnemyAi) return;
     computeSharedAssessment(game);
 
     if (!game._aiShuffledDoctrines) {
         const a = DOCTRINE_KEYS.slice();
         for (let i = a.length - 1; i > 0; i--) {
-            const j = (Math.random() * (i + 1)) | 0;
+            const j = (game.aiRandom() * (i + 1)) | 0;
             [a[i], a[j]] = [a[j], a[i]];
         }
         game._aiShuffledDoctrines = a;
@@ -734,7 +728,7 @@ export function updateAI(game, time) {
         const params = aiParams(game);
         const baseDelay = phase >= PHASES.PRESSURE ? 260 : 420;
         const tickMult = game._difficulty?.tickMult ?? 1;
-        p.nextAiAction = time + (baseDelay + Math.random() * 260) * tickMult;
+        p.nextAiAction = time + (baseDelay + game.aiRandom() * 260) * tickMult;
 
         let actions = phase >= PHASES.DOMINATE ? 4 : phase >= PHASES.PRESSURE ? 3 : 2;
         if (phase >= PHASES.DOMINATE) actions += params.extraActionsDominate || 0;
@@ -747,7 +741,7 @@ export function updateAI(game, time) {
             if (p.id === game.humanId) continue;
             if (game.defeated.has(p.id)) continue;
             if (time < (p.nextDiploAction || 0)) continue;
-            p.nextDiploAction = time + DIPLOMACY.AI_ACTION_THROTTLE_MS + Math.random() * 2000;
+            p.nextDiploAction = time + DIPLOMACY.AI_ACTION_THROTTLE_MS + game.aiRandom() * 2000;
             runDiplomacyTick(game, p);
         }
     }
@@ -789,7 +783,7 @@ function runDiplomacyTick(game, p) {
             game.acceptPeace(p.id, otherId);
         } else {
             const acceptChance = sharedThreat ? 0.5 : iAmWinning ? 0.08 : 0.2;
-            if (Math.random() < acceptChance) game.acceptPeace(p.id, otherId);
+            if (game.aiRandom() < acceptChance) game.acceptPeace(p.id, otherId);
             else game.rejectPeace(p.id, otherId);
         }
     }
@@ -1031,7 +1025,7 @@ function tryOpeningBuildOrder(game, p, snap, shared, phase) {
             if (options.length > 0) {
                 const weights = {};
                 for (const o of options) weights[o.type] = o.w;
-                const type = weightedPick(weights);
+                const type = weightedPick(game, weights);
                 const spot = pickDirectionalFrontierSpot(game, p, snap, snap.visibleEnemies);
                 if (spot) return game.buildStructure(spot, type, p.id);
             }
@@ -1570,7 +1564,7 @@ function tryStrategicBuild(game, p, snap, shared, phase, doctrine) {
                 (e.structure.type === 'SSG' && e.structure.level === 2)
         );
         const wantRecon = hasStealthThreat || (phase >= PHASES.PRESSURE && snap.frontier.length >= 6);
-        if (rcCount < 2 && wantRecon && Math.random() < 0.18 && canAffordType(p, 'RC')) {
+        if (rcCount < 2 && wantRecon && game.aiRandom() < 0.18 && canAffordType(p, 'RC')) {
             const spot = pickPlacementForType(game, p, snap, 'RC', snap.visibleEnemies);
             if (spot) return game.buildStructure(spot, 'RC', p.id);
         }
@@ -1587,7 +1581,7 @@ function tryStrategicBuild(game, p, snap, shared, phase, doctrine) {
             phase >= PHASES.FORTIFY &&
             snap.frontier.length &&
             snap.visibleEnemies.length > 0 &&
-            Math.random() < bunkRoll &&
+            game.aiRandom() < bunkRoll &&
             canAffordType(p, 'BUNK')
         ) {
             const spot = pickPlacementForType(game, p, snap, 'BUNK', snap.visibleEnemies);
@@ -1705,7 +1699,7 @@ function tryStrategicBuild(game, p, snap, shared, phase, doctrine) {
             return tryExpandWithMilitia(game, p, snap, phase, shared);
         }
 
-        const type = weightedPick(w);
+        const type = weightedPick(game, w);
 
         // Pre-flight check: if we're about to build RL/AB, make sure we have MF capacity
         if (
@@ -1734,7 +1728,7 @@ function tryStrategicBuild(game, p, snap, shared, phase, doctrine) {
     const militiaWeight =
         (phase === PHASES.EXPAND ? 1 : pr.strategicMilitiaPhaseMult * dM * psBoost * landBoost) *
         (snap.visibleEnemies.length ? 0.8 : 1.05);
-    if (Math.random() < militiaWeight) {
+    if (game.aiRandom() < militiaWeight) {
         if (tryExpandWithMilitia(game, p, snap, phase, shared)) return true;
     }
 
@@ -1849,7 +1843,7 @@ function tryBorderFortify(game, p, snap, phase, shared) {
         const govPenalty = nearGov ? -3 : 0;
 
         const score =
-            enemyAdjCount * 4 + neutralAdjCount * 1.5 + threatPull + supplyBonus + govPenalty + Math.random() * 1.2;
+            enemyAdjCount * 4 + neutralAdjCount * 1.5 + threatPull + supplyBonus + govPenalty + game.aiRandom() * 1.2;
 
         if (score > bestScore) {
             bestScore = score;
@@ -1870,7 +1864,7 @@ function tryNavyOpportunism(game, p, snap) {
     const portCount = snap.ownByType.PT?.length || 0;
     const candidatePort = portCount === 0 && canAffordType(p, 'PT') ? findBestPortSpot(game, p.id, portRadius) : null;
     const coastalBoost = candidatePort ? 3.0 : 1.0;
-    if (Math.random() > 0.034 * coastalBoost) return false;
+    if (game.aiRandom() > 0.034 * coastalBoost) return false;
 
     // Ports are infrastructure: sea influence + trade gold + supply for fleets — they pay back fast.
     if (candidatePort && game.buildStructure(candidatePort, 'PT', p.id)) return true;
@@ -1896,7 +1890,7 @@ function tryNavyOpportunism(game, p, snap) {
         w.CV = 0.16;
     }
     if (Object.keys(w).length === 0) return false;
-    return game.buildStructure(spot, weightedPick(w), p.id);
+    return game.buildStructure(spot, weightedPick(game, w), p.id);
 }
 
 // ============================================================================
@@ -2047,7 +2041,7 @@ const UPGRADE_VALUE = { G: 6, MF: 5, AB: 5, RL: 4, AAS: 4, B: 3, D: 3, M: 2 };
 function tryUpgrade(game, p, snap, doctrine, shared) {
     const pr = aiParams(game);
     const effBias = Math.min(0.93, doctrine.upgradeBias * (pr.upgradeBiasScale ?? 1));
-    if (Math.random() > effBias && p.gold < 600) return false;
+    if (game.aiRandom() > effBias && p.gold < 600) return false;
 
     const frontierKeys = new Set(snap.frontier.map(tileKey));
     const supplySet = game.supplyByPlayer.get(p.id);
@@ -2194,7 +2188,7 @@ function pickDirectionalFrontierSpot(game, p, snap, targetEnemies) {
         }
 
         // Small random jitter to avoid identical placements
-        score += Math.random() * 1.5;
+        score += game.aiRandom() * 1.5;
 
         candidates.push({ tile: t, score });
     }
@@ -2202,14 +2196,14 @@ function pickDirectionalFrontierSpot(game, p, snap, targetEnemies) {
     if (candidates.length === 0) {
         // Fallback: frontier tiles themselves
         const empties = snap.frontier.filter((f) => !f.structure && !f.contested);
-        if (empties.length) return empties[Math.floor(Math.random() * empties.length)];
+        if (empties.length) return empties[Math.floor(game.aiRandom() * empties.length)];
         return snap.emptyOwn.find((t) => !t.contested) || null;
     }
 
     candidates.sort((a, b) => b.score - a.score);
     const pr = aiParams(game);
     const topN = Math.min(pr.frontierTopN ?? 3, candidates.length);
-    return candidates[Math.floor(Math.random() * topN)].tile;
+    return candidates[Math.floor(game.aiRandom() * topN)].tile;
 }
 
 function pickSpotTowardDirection(game, p, snap, dirQ, dirR) {
@@ -2383,7 +2377,7 @@ function pickPlacementForType(game, p, snap, type, valuableEnemies) {
             for (const en of snap.visibleEnemies) {
                 if (en.structure.type === 'AAS' && Hex.distance(t, en) <= range) aasInRange++;
             }
-            const score = inRange * 3 + droneCluster * 1.5 + aasInRange * 2.5 + Math.random();
+            const score = inRange * 3 + droneCluster * 1.5 + aasInRange * 2.5 + game.aiRandom();
             if (score > bestScore) {
                 bestScore = score;
                 bestSpot = t;
@@ -2429,7 +2423,7 @@ function pickSupplyAwareRearSpot(game, p, snap) {
         const inSupply = supplySet?.has(tileKey(t));
         // In-supply dominates: out-of-supply structures run ~1.6x slower (game.js SUPPLY_OUT_MULT).
         // Rear is a tiebreaker, not an alternative.
-        const score = (inSupply ? 60 : 0) + Math.min(minFrontDist, 6) * 1.5 + Math.random() * 0.5;
+        const score = (inSupply ? 60 : 0) + Math.min(minFrontDist, 6) * 1.5 + game.aiRandom() * 0.5;
         if (score > bestScore) {
             bestScore = score;
             best = t;
@@ -2446,7 +2440,7 @@ function findEmptyAdjacent(game, ownerId, tile) {
         if (nt && nt.buildable && !nt.structure && nt.owner === ownerId && !nt.contested) cands.push(nt);
     }
     if (!cands.length) return null;
-    return cands[Math.floor(Math.random() * cands.length)];
+    return cands[Math.floor(game.aiRandom() * cands.length)];
 }
 
 // ============================================================================
@@ -2549,7 +2543,7 @@ function findMilitiaSpot(game, playerId, snap) {
     });
 
     const topN = Math.min(3, candidates.length);
-    return candidates[Math.floor(Math.random() * topN)];
+    return candidates[Math.floor(game.aiRandom() * topN)];
 }
 
 function tryExpandWithMilitia(game, p, snap, phase, shared) {

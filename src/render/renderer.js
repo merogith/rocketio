@@ -3,9 +3,7 @@ import { getSpecialUnitIcon } from '../data/factions.js';
 import { FACTION_UNIT_STATS } from '../data/factionUnits.js';
 
 const TARGETABLE_TYPES = new Set(['RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG']);
-const NAVY_BUILD_GHOST = new Set(['DDG', 'AF', 'SSG', 'CV']);
 for (const [tid, def] of Object.entries(FACTION_UNIT_STATS)) {
-    if (def.category === 'nav') NAVY_BUILD_GHOST.add(tid);
     if (def.category === 'off' || def.category === 'gnd' || def.category === 'nav') TARGETABLE_TYPES.add(tid);
 }
 
@@ -382,7 +380,7 @@ export class Renderer {
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
 
-            let icon = '❓';
+            let icon = FACTION_UNIT_STATS[structure.type]?.icon || '❓';
             switch (structure.type) {
                 case 'G':
                     icon = '🏛️';
@@ -768,32 +766,14 @@ export class Renderer {
         const sp = camera.worldToScreen(pos.x, pos.y, this._cw, this._ch);
         const size = grid.hexSize * camera.scale;
 
-        let valid = true;
+        const { ok: valid } = gameState.buildPreview(
+            tile,
+            this.buildGhostType,
+            gameState.humanId,
+            this.buildGhostLevel ?? 0
+        );
         let color = 'rgba(0, 229, 255, 0.85)';
         let fill = 'rgba(0, 229, 255, 0.08)';
-
-        const humanId = gameState.humanId;
-        const p = gameState.players[humanId - 1];
-        if (NAVY_BUILD_GHOST.has(this.buildGhostType)) {
-            const def = UNIT_STATS[this.buildGhostType];
-            const li = this.buildGhostLevel ?? 0;
-            const cost = def?.levels?.[li]?.cost ?? 0;
-            valid = !!gameState.canBuildNavyOn(tile, humanId) && !tile.structure && p && p.gold >= cost;
-        } else if (this.buildGhostType === 'PT') {
-            const def = UNIT_STATS.PT;
-            const li = this.buildGhostLevel ?? 0;
-            const cost = def?.levels?.[li]?.cost ?? 0;
-            valid = !!gameState.canBuildPortOn(tile, humanId) && p && p.gold >= cost;
-        } else if (!tile.buildable) {
-            valid = false;
-        } else {
-            const isOwn = tile.owner === humanId;
-            const isNeutral = tile.owner == null && !tile.contested;
-            if (this.buildGhostType === 'M') {
-                const humanVisible = gameState.players[humanId - 1]?.fogVisible.has(`${tile.q},${tile.r}`);
-                valid = (isOwn || isNeutral) && !tile.structure && !tile.contested && humanVisible;
-            } else valid = isOwn && !tile.structure && !tile.contested;
-        }
         if (!valid) {
             color = 'rgba(255, 61, 0, 0.8)';
             fill = 'rgba(255, 61, 0, 0.1)';
