@@ -31,3 +31,22 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify offline restart and replay
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: npm run test:offline
+
+      - name: Assemble offline playtest
+        run: |
+          python3 tools/package-offline.py
+          python3 -m zipfile -t RocketIO-offline.zip
+          python3 -m zipfile -e RocketIO-offline.zip "$RUNNER_TEMP/rocketio-package"
+
+      - name: Save tested desktop build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RocketIO-offline
+          path: ${{ runner.temp }}/rocketio-package
+          if-no-files-found: error
+          retention-days: 14

@@ -37,3 +37,5 @@ Random layouts, especially seven-seat island maps, can have much larger income g
 3. Block storage writes. Check the warning, rebind a key and finish an operation. The next one must remain unlocked in the same tab.
 4. Test an update with a missing or altered asset. The previous installation must still open offline. Test a valid update, keep the current match running and close all game tabs. Check the new build on the next visit.
 5. Extract the standalone package on a machine with Python 3.9 or later. Launch without an internet connection and confirm the same screens work without a prior visit.
+
+The CI job runs `npm run test:offline` against the production files under a project subpath. For a local run after building, set `CHROMIUM_PATH` to your Chrome or Chromium executable if it differs from `/usr/bin/chromium`. The test uses a disposable browser profile. It stops the server before restarting the browser, opens No-Sky from an older save, then ends a skirmish and checks the downloaded replay. A successful CI run keeps the **RocketIO-offline** artifact for 14 days.

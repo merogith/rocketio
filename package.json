@@ -12,7 +12,8 @@
         "lint": "eslint .",
         "format": "prettier --write \"**/*.{js,css,html,json,md}\"",
         "format:check": "prettier --check \"**/*.{js,css,html,json,md}\"",
-        "test": "vitest run"
+        "test": "vitest run",
+        "test:offline": "node tools/test-offline.js"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
@@ -20,6 +21,7 @@
         "eslint-config-prettier": "^10.1.8",
         "globals": "^17.6.0",
         "jsdom": "^29.1.1",
+        "playwright-core": "1.66.0",
         "prettier": "^3.8.4",
         "vite": "^5.0.0",
         "vitest": "^4.1.9"
