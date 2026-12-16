@@ -13,6 +13,7 @@
 import { Hex, HexGrid, Camera } from './core/hexGrid.js';
 import { getRealWorldMap, parseTemplate } from './data/realWorldMaps.js';
 import { Game } from './core/game.js';
+import { beginRecording, exportRecording, issue } from './core/commands.js';
 import { Renderer } from './render/renderer.js';
 import {
     UNIT_STATS,
@@ -131,7 +132,7 @@ let didDrag = false;
 let lastMousePos = { x: 0, y: 0 };
 let isRightClickDragging = false;
 let gameMenuOpen = false;
-let lastLogLength = 0;
+let lastLogEntry = null;
 let dragPaintedHexes = new Set();
 let dragPaintWarned = false;
 let multiSelected = [];
@@ -499,6 +500,7 @@ function initWorld(
     };
     game.start(playerCount, playerName, victoryConfig, startOpt);
     game.campaign = null;
+    if (!campaign) beginRecording(game, mapStyle);
 
     if (campaign && campaign.missionId != null) {
         const m = getMissionById(campaign.missionId);
@@ -565,7 +567,7 @@ function initWorld(
         playerPortraitEl.classList.remove('hidden');
     }
     updateDiplomacyBtnVisibility();
-    lastLogLength = 0;
+    lastLogEntry = null;
     lastDiploEventsLength = 0;
     _notifiedLockExpired.clear();
     combatLogEntries.innerHTML = '';
@@ -927,7 +929,7 @@ function syncSettingsToggles() {
             renderer.settings.projectileVisual = getProjectileVisualSetting();
         }
         if (key === 'diplomacyEnabled' && game) {
-            game.setDiplomacyEnabled(el.checked);
+            issue(game, 'diplomacy', null, el.checked);
             updateDiplomacyBtnVisibility();
             if (!el.checked) closeDiplomacyPanel();
         }
@@ -1000,12 +1002,11 @@ canvas.addEventListener('mousedown', (e) => {
                 if (!m1c.ok) {
                     showNoti(m1c.msg, 'error');
                 } else {
-                    const success = game.buildStructure(tile, selectedBuildType, 1);
+                    const success = issue(game, 'build', tile, selectedBuildType);
                     if (!success) {
                         showNoti(game.buildPreview(tile, selectedBuildType, 1).reason, 'error');
                     } else {
                         const m1n = m1OnBuildPlaced(game, selectedBuildType, tile, true);
-                        game.recomputeFog();
                         if (m1n?.nudge === 'next') {
                             const next = game.campaign.buildTutorial.steps[game.campaign.buildTutorial.step];
                             showNoti(
@@ -1116,7 +1117,7 @@ canvas.addEventListener('mousemove', (e) => {
             const key = `${tile.q},${tile.r}`;
             if (!dragPaintedHexes.has(key)) {
                 dragPaintedHexes.add(key);
-                const ok = game.buildStructure(tile, selectedBuildType, 1);
+                const ok = issue(game, 'build', tile, selectedBuildType);
                 if (!ok && !dragPaintWarned) {
                     const { cost } = game.buildPreview(tile, selectedBuildType, 1);
                     if (cost != null && game.players[0].gold < cost) {
@@ -1152,7 +1153,7 @@ canvas.addEventListener('mouseup', (e) => {
 
         if (src?.structure && targetTile && targetTile !== src) {
             if (Hex.distance(src, targetTile) <= src.structure.stats.range) {
-                if (game.setAssignedTarget(src, targetTile)) {
+                if (issue(game, 'target', src, targetTile)) {
                     showNoti(`Target locked: (${targetTile.q}, ${targetTile.r})`, 'success');
                     selectTile(src);
                 } else showNoti('Choose a visible enemy structure', 'error');
@@ -1318,7 +1319,7 @@ function handleInput() {
         } else if (multiSelected.length > 0) {
             let upgraded = 0;
             for (const tile of multiSelected) {
-                if (game.upgradeStructure(tile)) upgraded++;
+                if (issue(game, 'upgrade', tile)) upgraded++;
             }
             if (upgraded > 0) {
                 showNoti(`Upgraded ${upgraded} structures!`, 'success');
@@ -1332,7 +1333,7 @@ function handleInput() {
                     ? renderer.hoverTile
                     : game.selectedTile;
             if (target && target.owner === 1 && target.structure) {
-                if (game.upgradeStructure(target)) {
+                if (issue(game, 'upgrade', target)) {
                     showNoti('Upgraded!', 'success');
                     if (target === game.selectedTile) selectTile(target);
                 } else {
@@ -1346,7 +1347,7 @@ function handleInput() {
         if (game.campaign?.buildTutorial?.active) {
             showNoti('Finish the training builds first.', 'error');
         } else {
-            const count = game.upgradeAll(1);
+            const count = issue(game, 'upgradeAll');
             if (count > 0) showNoti(`Upgraded ${count} structures!`, 'success');
             else showNoti('Nothing to upgrade', 'error');
             if (multiSelected.length > 0) showMultiSelectPanel();
@@ -1361,7 +1362,7 @@ function handleInput() {
             let totalRefund = 0;
             const count = multiSelected.length;
             for (const tile of [...multiSelected]) {
-                const r = game.demolishStructure(tile, 1);
+                const r = issue(game, 'demolish', tile);
                 if (r !== false) totalRefund += r;
             }
             if (totalRefund > 0) showNoti(`Demolished ${count} (+$${totalRefund})`, 'success');
@@ -1370,7 +1371,7 @@ function handleInput() {
         } else {
             const target = renderer?.hoverTile?.owner === 1 ? renderer.hoverTile : game.selectedTile;
             if (target && target.owner === 1 && target.structure) {
-                const refund = game.demolishStructure(target, 1);
+                const refund = issue(game, 'demolish', target);
                 if (refund !== false) {
                     showNoti(`Demolished (+$${refund})`, 'success');
                     infoPanel.classList.add('hidden');
@@ -2072,6 +2073,23 @@ function selectTile(tile) {
         return;
     }
 
+    if (tile.owner !== 1 && !game.isVisibleTo(tile, 1)) {
+        const mem = game.players[0].memory.get(`${tile.q},${tile.r}`);
+        infoPanel.classList.remove('hidden');
+        let name = 'Unknown';
+        if (mem?.type) {
+            const def = UNIT_STATS[mem.type];
+            const lv = mem.level != null ? def?.levels?.[mem.level] : null;
+            name = lv?.displayName || def?.name || mem.type;
+        }
+        infoContent.innerHTML = `<h4>${name.toUpperCase()} — LAST SEEN</h4><p>Outside fog. Information may be outdated.</p>`;
+        upgradeBtn.classList.add('hidden');
+        upgradeAllBtn.classList.add('hidden');
+        demolishBtn.classList.add('hidden');
+        clearTargetBtn.classList.add('hidden');
+        return;
+    }
+
     if (!tile.structure) {
         if (tile.contested && game.isVisibleTo(tile, 1)) {
             infoPanel.classList.remove('hidden');
@@ -2097,7 +2115,7 @@ function selectTile(tile) {
             infoPanel.classList.remove('hidden');
             infoContent.innerHTML = `
                 <h4>${kind.toUpperCase()}</h4>
-                <p class="info-owner">Controller: <b>${name}</b></p>
+                <p class="info-owner">Controller: <b>${escapeXml(name)}</b></p>
                 <div class="info-card-stats">${infoStatRow('Gold (this tile)', gStr)}</div>
                 <p class="hint dim">Land &amp; shore pay Gov/M3 within range. Overlapping govs: diminishing returns.</p>
                 ${seaNote}
@@ -2109,23 +2127,6 @@ function selectTile(tile) {
             return;
         }
         infoPanel.classList.add('hidden');
-        return;
-    }
-
-    if (tile.owner !== 1 && !game.isVisibleTo(tile, 1)) {
-        const mem = game.players[0].memory.get(`${tile.q},${tile.r}`);
-        infoPanel.classList.remove('hidden');
-        let name = 'Unknown';
-        if (mem?.type) {
-            const def = UNIT_STATS[mem.type];
-            const lv = mem.level != null ? def?.levels?.[mem.level] : null;
-            name = lv?.displayName || def?.name || mem.type;
-        }
-        infoContent.innerHTML = `<h4>${name.toUpperCase()} — LAST SEEN</h4><p>Outside fog. Information may be outdated.</p>`;
-        upgradeBtn.classList.add('hidden');
-        upgradeAllBtn.classList.add('hidden');
-        demolishBtn.classList.add('hidden');
-        clearTargetBtn.classList.add('hidden');
         return;
     }
 
@@ -2246,7 +2247,7 @@ function selectTile(tile) {
     const titleName = (tile.structure.displayName || stats.displayName || UNIT_STATS[stype].name).toUpperCase();
     infoContent.innerHTML = `
         <h4>${titleName} · LVL ${levelIdx + 1}</h4>
-        <p class="info-owner">Owner: ${game.players[tile.owner - 1]?.name || 'P' + tile.owner}</p>
+        <p class="info-owner">Owner: ${escapeXml(game.players[tile.owner - 1]?.name || 'P' + tile.owner)}</p>
         ${facPlayerLine}
         ${govWarmupBlock}
         <div class="info-card-stats">${statRows.join('')}</div>
@@ -2258,7 +2259,7 @@ function selectTile(tile) {
     if (attacker && isOwn && tile.structure.target) {
         clearTargetBtn.classList.remove('hidden');
         clearTargetBtn.onclick = () => {
-            game.clearAssignedTarget(tile);
+            issue(game, 'clear', tile);
             showNoti('Target cleared', 'success');
             selectTile(tile);
         };
@@ -2273,7 +2274,7 @@ function selectTile(tile) {
         upgradeBtn.classList.remove('hidden');
         upgradeBtn.innerText = `UPGRADE ($${discountedCost})`;
         upgradeBtn.onclick = () => {
-            if (game.upgradeStructure(tile)) {
+            if (issue(game, 'upgrade', tile)) {
                 selectTile(tile);
                 showNoti('Upgraded!', 'success');
             } else {
@@ -2307,7 +2308,7 @@ function selectTile(tile) {
 
         upgradeAllBtn.classList.remove('hidden');
         upgradeAllBtn.onclick = () => {
-            const count = game.upgradeAll(1);
+            const count = issue(game, 'upgradeAll');
             if (count > 0) {
                 showNoti(`Upgraded ${count} structures!`, 'success');
                 selectTile(tile);
@@ -2320,7 +2321,7 @@ function selectTile(tile) {
         const refund = game.demolitionRefund(tile);
         demolishBtn.innerText = `DEMOLISH (+$${refund})`;
         demolishBtn.onclick = () => {
-            const r = game.demolishStructure(tile, 1);
+            const r = issue(game, 'demolish', tile);
             if (r !== false) {
                 showNoti(`Demolished (+$${r})`, 'success');
                 infoPanel.classList.add('hidden');
@@ -2376,7 +2377,7 @@ function showMultiSelectPanel() {
         upgradeBtn.onclick = () => {
             let upgraded = 0;
             for (const tile of multiSelected) {
-                if (game.upgradeStructure(tile)) upgraded++;
+                if (issue(game, 'upgrade', tile)) upgraded++;
             }
             if (upgraded > 0) showNoti(`Upgraded ${upgraded} structures!`, 'success');
             else showNoti("Can't upgrade", 'error');
@@ -2388,7 +2389,7 @@ function showMultiSelectPanel() {
 
     upgradeAllBtn.classList.remove('hidden');
     upgradeAllBtn.onclick = () => {
-        const count = game.upgradeAll(1);
+        const count = issue(game, 'upgradeAll');
         if (count > 0) {
             showNoti(`Upgraded ${count} structures!`, 'success');
             showMultiSelectPanel();
@@ -2402,7 +2403,7 @@ function showMultiSelectPanel() {
     demolishBtn.onclick = () => {
         let totalRefund = 0;
         for (const tile of [...multiSelected]) {
-            const r = game.demolishStructure(tile, 1);
+            const r = issue(game, 'demolish', tile);
             if (r !== false) totalRefund += r;
         }
         if (totalRefund > 0) showNoti(`Demolished ${multiSelected.length} (+$${totalRefund})`, 'success');
@@ -2642,10 +2643,10 @@ function renderDiplomacyPanel() {
             const id = parseInt(btn.dataset.id, 10);
             const act = btn.dataset.act;
             let ok = false;
-            if (act === 'propose') ok = game.proposePeace(1, id);
-            else if (act === 'accept') ok = game.acceptPeace(1, id);
-            else if (act === 'reject') ok = game.rejectPeace(1, id);
-            else if (act === 'forfeit') ok = game.forfeitPeace(1, id);
+            if (act === 'propose') ok = issue(game, 'propose', null, id);
+            else if (act === 'accept') ok = issue(game, 'accept', null, id);
+            else if (act === 'reject') ok = issue(game, 'reject', null, id);
+            else if (act === 'forfeit') ok = issue(game, 'forfeit', null, id);
             if (ok) {
                 const targetName = game.players[id - 1]?.name || `P${id}`;
                 if (act === 'propose') showNoti(`Peace proposal sent to ${targetName}`, 'success');
@@ -2678,13 +2679,13 @@ function showIncomingRequestNoti(fromId) {
     container.appendChild(noti);
     const tid = setTimeout(() => noti.remove(), 15000);
     noti.querySelector('.accept').addEventListener('click', () => {
-        if (game.acceptPeace(1, fromId)) showNoti(`Peace formed with ${fromName}`, 'success');
+        if (issue(game, 'accept', null, fromId)) showNoti(`Peace formed with ${fromName}`, 'success');
         clearTimeout(tid);
         noti.remove();
         if (diplomacyOpen) renderDiplomacyPanel();
     });
     noti.querySelector('.reject').addEventListener('click', () => {
-        if (game.rejectPeace(1, fromId)) showNoti(`Rejected peace with ${fromName}`, 'info');
+        if (issue(game, 'reject', null, fromId)) showNoti(`Rejected peace with ${fromName}`, 'info');
         clearTimeout(tid);
         noti.remove();
         if (diplomacyOpen) renderDiplomacyPanel();
@@ -2736,10 +2737,11 @@ function processDiplomacyEvents() {
 function updateCombatLog() {
     if (!game) return;
     const log = game.combatLog;
-    if (log.length === lastLogLength) return;
+    if (!log.length || log.at(-1) === lastLogEntry) return;
+    const start = lastLogEntry ? log.lastIndexOf(lastLogEntry) + 1 : 0;
 
     const humanId = game.humanId;
-    for (let i = lastLogLength; i < log.length; i++) {
+    for (let i = start; i < log.length; i++) {
         const entry = log[i];
         const div = document.createElement('div');
         const mins = Math.floor(entry.t / 60000);
@@ -2763,7 +2765,8 @@ function updateCombatLog() {
         div.textContent = `[${timeStr}] ${entry.message}`;
         combatLogEntries.appendChild(div);
     }
-    lastLogLength = log.length;
+    lastLogEntry = log.at(-1);
+    while (combatLogEntries.childElementCount > log.length) combatLogEntries.firstElementChild.remove();
     combatLogEntries.scrollTop = combatLogEntries.scrollHeight;
 }
 
@@ -2871,9 +2874,10 @@ function renderEndStats() {
 
     const coalition =
         Array.isArray(game.coWinners) && game.coWinners.length > 1
-            ? `<div class="end-stat-card end-stat-wide"><div class="stat-label">Coalition</div><div class="stat-value">${game.coWinners.map((id) => game.players[id - 1]?.name || `P${id}`).join(' · ')}</div></div>`
+            ? `<div class="end-stat-card end-stat-wide"><div class="stat-label">Coalition</div><div class="stat-value">${game.coWinners.map((id) => escapeXml(game.players[id - 1]?.name || `P${id}`)).join(' · ')}</div></div>`
             : '';
 
+    document.getElementById('export-replay').classList.toggle('hidden', !game.recording);
     endStats.innerHTML = `
         ${coalition}
         <div class="end-stat-card"><div class="stat-label">Time</div><div class="stat-value">${mins}:${String(secs).padStart(2, '0')}</div></div>
@@ -2887,6 +2891,15 @@ function renderEndStats() {
         <div class="end-stat-card"><div class="stat-label">Peak Tiles</div><div class="stat-value">${s.peakTiles}</div></div>
     `;
 }
+
+document.getElementById('export-replay').addEventListener('click', () => {
+    if (!game?.recording) return;
+    const link = document.createElement('a');
+    link.download = `rocketio-${game.grid.seed}.json`;
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(exportRecording(game))], { type: 'application/json' }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
 
 endRestart.addEventListener('click', () => {
     const nextMissionId = trainingOutcome?.nextMissionId;

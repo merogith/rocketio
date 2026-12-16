@@ -1,0 +1,31 @@
+# Playtest checklist
+
+Run `npm ci`, `npm run format:check`, `npm run lint`, `npm test` and `npm run build`. Use `npm run preview` to check the production build. Keep the revision with the test notes.
+
+## Training and skirmish
+
+1. Start a fresh browser profile at 1280 × 720. Start the guided demo. Try both clicking the highlighted tile directly and pressing the displayed key first. Finish Cold Spool, continue to Bunkerline and finish the counterattack. Confirm that the card palette stays usable with the quest and combat log visible.
+2. Reload the page. Both operations should be available for replay. Check a loss and retry as well. Check the prompts again after changing a key binding.
+3. Start a two-player Regime Change skirmish. Pause, place a building, resume and confirm that the paused time is excluded. Demolish the free Government. The refund is zero. The result should appear after the next rules tick and presentation delay.
+4. Choose **Save skirmish replay** on the result screen. The JSON file contains the map seed, setup, accepted orders, step count and outcome. It omits the commander name. Nothing is uploaded. Use recordings from your own tests on the same game revision.
+
+```sh
+node tools/replay.js path/to/recording.json 30 1
+node tools/replay.js path/to/recording.json 120 3
+```
+
+The verifier stops on an invalid order or changed result. The automated replay test also compares board state, resources and statistics. The replay covers solo skirmishes with bots. It excludes campaign scripts, camera movement, sound and menu interactions.
+
+## Rules under test
+
+- A simulation step lasts 1/60 second. Orders made while paused share a step and retain input order. The result freezes the clock, bot decisions and player orders.
+- Domination counts uncontested land. Shore income still contributes to the economy. Simultaneous qualifying scores and zero survivors produce a draw. Last Stand puts the bots on one team.
+- The factory meter reports average output. Integer batches carry rounding differences forward, including through upgrades. Spending is checked again for each action. A failed action costs nothing.
+- Placement checks the selected nation, territory, coastal rules, visibility, limits and upfront cost. The demolition basis is paid spend after rebates and grants. Vault funds are accounted for separately.
+- Manual and automatic orders need current vision. Any friendly observer in reveal range can expose a low-profile tile. A manual order can reacquire after temporary sight loss. An empty visible location clears the order.
+
+## Map checks
+
+The reference openings in `tests/starts.test.js` are medium Pangaea seed 1 and small Inland Sea seed 3. For each, compare both seat assignments with normal difficulty, remove faction income modifiers, and require opening income and available nearby land to be within 5%. Compare coast access too. This is a geometry test. Nation matchups, first contact, bot skill and human win rates still need separate tests.
+
+Random layouts, especially seven-seat island maps, can have much larger income gaps. Keep them out of comparative balance trials. Human onboarding, progression and network sessions need distinct playtest records.
