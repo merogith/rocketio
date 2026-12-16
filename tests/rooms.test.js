@@ -28,6 +28,19 @@ function match(map = 'pangaea') {
 const site = (g, id) =>
     [...g.grid.tiles.values()].find((t) => t.owner === id && t.buildable && !t.structure && !t.contested);
 describe('authoritative rooms', () => {
+    it('limits concurrent lobbies and releases capacity after a voluntary exit', () => {
+        const instance = new Rooms(1);
+        const first = peer(),
+            second = peer();
+        const open = { type: 'create', version: PROTOCOL, map: 'inland_sea', factionId: 0, leaderIdx: 0 };
+        instance.receive(first, open);
+        instance.receive(second, open);
+        expect(second.log.at(-1).type).toBe('error');
+        instance.disconnect(first, 100, true);
+        instance.receive(second, open);
+        expect(second.room.phase).toBe('lobby');
+        expect(() => new Rooms(0)).toThrow();
+    });
     it('runs 20 complete matches and rematches across both maps, with stale orders and duplicate delivery', () => {
         for (let i = 0; i < 20; i++) {
             const { a, b, room, g, rooms, send } = match(i % 2 ? 'pangaea' : 'inland_sea');
@@ -104,6 +117,26 @@ describe('authoritative rooms', () => {
         rooms.tick(35000);
         expect(room.phase).toBe('result');
         expect(room.winner).toBe(null);
+    });
+    it('restores only previously seen information and recovers after a dropped snapshot', () => {
+        const { g, a, b, rooms, send, code } = match();
+        const t = site(g, 2);
+        const key = t.q + ',' + t.r;
+        expect(g.isVisibleTo(t, 1)).toBe(false);
+        g.players[0].memory.set(key, { owner: 2, type: 'TH', level: 0 });
+        g.players[1].memory.set('private', { owner: 2, type: 'OLD' });
+        expect(g.buildStructure(t, 'CHN_ECO', 2)).toBe(true);
+        a.bufferedAmount = 300000;
+        rooms.tick(3200);
+        a.bufferedAmount = 0;
+        rooms.tick(3400);
+        expect(a.log.at(-1)).toMatchObject({ full: true, remembered: [[key, { owner: 2, type: 'TH' }]] });
+        rooms.disconnect(a, 3500);
+        const reloaded = peer();
+        send(reloaded, 'resume', { code, token: a.seat.token }, 3600);
+        expect(JSON.stringify(reloaded.log)).not.toContain('CHN_ECO');
+        expect(JSON.stringify(reloaded.log)).not.toContain('private');
+        expect(JSON.stringify(b.log)).toContain('CHN_ECO');
     });
     it('applies the same rules to a normal government loss', () => {
         const { rooms, room, g, send, b } = match();

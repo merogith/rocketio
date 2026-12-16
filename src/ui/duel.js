@@ -45,6 +45,7 @@ export function initDuel() {
     };
     function reset() {
         clearTimeout(retry);
+        deadline = 0;
         session = null;
         store();
         if (ws) {
@@ -99,13 +100,14 @@ export function initDuel() {
                     error(m.reason);
                 } else {
                     feedback = m.reason;
+                    if (state.phase !== 'live') el('duel-rule').textContent = feedback;
                     seq = state.seq;
                     send({ type: 'sync' });
                 }
             } else if (m.type === 'ack') {
                 if (!m.ok) {
                     feedback = m.reason || 'Order unavailable. Check your territory, vision and gold.';
-                    seq = m.seq;
+                    if (m.resync) seq = m.seq;
                 } else feedback = 'Order accepted · ' + m.seq;
                 el('duel-feedback').textContent = feedback;
             } else if (m.type === 'state') {
@@ -120,6 +122,7 @@ export function initDuel() {
                     confirming = false;
                     feedback = '';
                 }
+                if (m.full) seq = m.seq;
                 seq = Math.max(seq, m.seq);
                 state = m;
                 state.connected = true;
@@ -140,6 +143,7 @@ export function initDuel() {
             el('duel-heading').textContent = 'Reconnecting…';
             el('duel-players').textContent = 'Waiting for the room server. Your seat is reserved for up to 30 seconds.';
             visible('duel-ready', false);
+            visible('duel-hud', false);
             if (Date.now() > deadline) {
                 reset();
                 error('Unable to restore the room. No local result was awarded.');
@@ -152,7 +156,8 @@ export function initDuel() {
         if (!state?.connected || state.phase !== 'live') return;
         if (send({ type: 'order', seq: seq + 1, order: { action, at: tile ? point(tile) : undefined, value } })) {
             seq++;
-            el('duel-feedback').textContent = 'Pending · ' + seq;
+            feedback = 'Pending · ' + seq;
+            el('duel-feedback').textContent = feedback;
         }
     }
     function selectBuild(id) {
@@ -191,7 +196,10 @@ export function initDuel() {
             b.dataset.unit = id;
             b.className = 'option-btn';
             b.textContent = (id === 'SU' ? f.specialName : def.name) + ' · $' + def.levels[0].cost;
-            b.title = def.name;
+            b.title =
+                (id === 'SU' ? f.specialName : def.name) +
+                (national ? ' · ' + national.category.toUpperCase() : '') +
+                (def.levels[0].vision ? ' · Vision ' + def.levels[0].vision : '');
             b.onclick = () => selectBuild(id);
             cards.append(b);
         }
@@ -210,6 +218,8 @@ export function initDuel() {
         Object.assign(p, state.self);
         if (state.full) {
             p.fogVisible.clear();
+            p.memory = new Map(state.remembered || []);
+            p.fogExplored = new Set(p.memory.keys());
             for (const t of game.grid.tiles.values()) {
                 t.owner = null;
                 t.structure = null;
@@ -388,7 +398,7 @@ export function initDuel() {
         else if (game.selectedTile && tileAt(e)) order('target', game.selectedTile, point(tileAt(e)));
     };
     window.addEventListener('keydown', (e) => {
-        if (state?.phase !== 'live' || e.repeat) return;
+        if (state?.phase !== 'live' || !state.connected || e.repeat) return;
         const action = Input.getActionForCode(e.code);
         if (e.code === 'Escape') selectBuild(null);
         else if (action?.startsWith('build_') && UNIT_STATS[action.slice(6)]) {

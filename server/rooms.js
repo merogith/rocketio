@@ -111,6 +111,14 @@ function broadcast(room, now, full = false) {
             data.self = self;
             data.effects = effects;
             data.full = full || !s.cache;
+            // A reloading tab has no local fog memory. Restore only this seat's
+            // previously observed, currently unseen cells from the server.
+            if (data.full) {
+                data.remembered = [];
+                for (const [key, record] of g.players[seat - 1].memory) {
+                    if (!tiles.has(key)) data.remembered.push([key, record]);
+                }
+            }
             data.tiles = [];
             next = new Map();
             for (const [k, row] of tiles) {
@@ -150,6 +158,14 @@ function start(room, now) {
 
 export class Rooms {
     rooms = new Map();
+    constructor(maxRooms = 4) {
+        if (!Number.isInteger(maxRooms) || maxRooms < 1 || maxRooms > 32)
+            throw new RangeError('Set MAX_ROOMS between 1 and 32');
+        this.maxRooms = maxRooms;
+    }
+    hasAvailableRoom() {
+        return [...this.rooms.values()].filter((r) => r.phase !== 'result').length < this.maxRooms;
+    }
     receive(peer, msg, now = Date.now()) {
         if (!msg || msg.version !== PROTOCOL) return error(peer, 'Refresh to use the current game version.');
         if (!peer.room) {
@@ -157,7 +173,7 @@ export class Rooms {
             let room = this.rooms.get(msg.code);
             let seat;
             if (msg.type === 'create' && spec && typeof msg.map === 'string' && Object.hasOwn(DUEL_MAPS, msg.map)) {
-                if (this.rooms.size >= 32) return error(peer, 'All rooms are occupied.');
+                if (!this.hasAvailableRoom() || this.rooms.size >= 32) return error(peer, 'All rooms are occupied.');
                 const code = randomBytes(6).toString('hex').toUpperCase();
                 room = { code, players: [], phase: 'lobby', map: msg.map, round: 1, queue: [], expires: now + 300000 };
                 this.rooms.set(code, room);
@@ -192,6 +208,7 @@ export class Rooms {
         }
         if (msg.round !== room.round) return error(peer, 'This match has ended.');
         if (msg.type === 'ready' && ['lobby', 'result'].includes(room.phase)) {
+            if (room.phase === 'result' && !this.hasAvailableRoom()) return error(peer, 'All rooms are occupied.');
             seat.ready = true;
             if (room.players.length === 2 && room.players.every((s) => s.ready && s.peer)) {
                 if (room.phase === 'result') {
@@ -219,11 +236,15 @@ export class Rooms {
                 type: 'ack',
                 seq: seat.seq,
                 ok: false,
+                resync: true,
                 reason: 'Order ignored. Sequence already used or missing.',
             });
             return;
         }
-        if (room.queue.length >= 64) return error(peer, 'Room busy. Wait a moment.');
+        if (room.queue.length >= 64) {
+            send(peer, { type: 'ack', seq: seat.seq, ok: false, resync: true, reason: 'Room busy. Wait a moment.' });
+            return;
+        }
         seat.seq = msg.seq;
         room.queue.push({ seat, order: msg.order, seq: msg.seq });
     }

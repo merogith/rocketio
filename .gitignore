@@ -7,3 +7,4 @@ dist/
 !.env.example
 
 /RocketIO-offline.zip
+/RocketIO-rooms.zip

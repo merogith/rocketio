@@ -38,7 +38,7 @@ export function roomServer() {
             res.writeHead(404).end();
         }
     });
-    const rooms = new Rooms();
+    const rooms = new Rooms(Number(process.env.MAX_ROOMS || 4));
     const sockets = new WebSocketServer({ noServer: true, maxPayload: 2048, perMessageDeflate: false });
     server.on('upgrade', (req, socket, head) => {
         const allowed = process.env.PUBLIC_ORIGIN;

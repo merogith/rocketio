@@ -1,7 +1,9 @@
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { roomServer } from '../server/index.js';
+import { pathToFileURL } from 'node:url';
+import { resolve } from 'node:path';
+const { roomServer } = await import(pathToFileURL(resolve(process.argv[2] || '.', 'server/index.js')).href);
 
 const { server, sockets } = roomServer();
 server.listen(0, '127.0.0.1');
@@ -42,7 +44,7 @@ try {
     assert.match(await a.locator('#duel-economy').innerText(), /Seat 1/);
     await b.click('#duel-surrender');
     await b.click('#duel-surrender');
-    await a.getByText('Victory', { exact: true }).first().waitFor();
+    await a.locator('#duel-heading').filter({ hasText: 'Victory' }).waitFor();
     assert.equal(await b.locator('#duel-heading').innerText(), 'Defeat');
     for (const p of [a, b]) await p.click('#duel-ready');
     await a.locator('#duel-economy').waitFor();
