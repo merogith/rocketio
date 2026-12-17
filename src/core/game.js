@@ -16,9 +16,15 @@
 //  and tools/balance-harness.html).
 // ============================================================================
 import { UNIT_STATS, COLORS, GAME_CONFIG, DIFFICULTY, DIPLOMACY, govGoldForDistance } from './constants.js';
-import { getPlayerMods, getSpecialUnitLabelForPlayer, getFactionSignatureL3 } from '../data/factions.js';
-import { FACTION_UNIT_STATS, FACTION_UNITS_BY_CODE, isFactionUnit, factionUnitCategory } from '../data/factionUnits.js';
-import { Hex } from './hexGrid.js';
+import {
+    FACTIONS,
+    getFaction,
+    getPlayerMods,
+    getSpecialUnitLabelForPlayer,
+    getFactionSignatureL3,
+} from '../data/factions.js';
+import { FACTION_UNIT_STATS, isFactionUnit, factionUnitCategory } from '../data/factionUnits.js';
+import { Hex, mulberry32 } from './hexGrid.js';
 import { SFX } from '../render/sfx.js';
 
 function relKey(a, b) {
@@ -52,7 +58,7 @@ for (const [tid, def] of Object.entries(FACTION_UNIT_STATS)) {
 /** Faction-unique intercept structures (treated like AAS/AF for index + intercept hooks). */
 const FACTION_INTERCEPT_TYPES = new Set();
 for (const [tid, def] of Object.entries(FACTION_UNIT_STATS)) {
-    if (def.category === 'def' && def.levels?.[0]?.rechargeInterval) FACTION_INTERCEPT_TYPES.add(tid);
+    if (def.levels?.[0]?.rechargeInterval) FACTION_INTERCEPT_TYPES.add(tid);
 }
 
 function isInfluencer(structure) {
@@ -183,6 +189,7 @@ export class Game {
     }
 
     _markStructuresDirty() {
+        this._aiShared = null;
         this._structuresDirty = true;
     }
 
@@ -423,7 +430,7 @@ export class Game {
         effs.sort((a, b) => b - a);
         let bonus = 0;
         for (let i = 0; i < effs.length; i++) bonus += effs[i] / 2 ** i;
-        const isAi = tile.owner !== this.humanId;
+        const isAi = this.players[tile.owner - 1]?.bot;
         const diffMult = isAi ? (this._difficulty || DIFFICULTY.normal).goldMult : 1;
         const gm = this.getPlayerModsForOwner(tile.owner).goldMult;
         return bonus * diffMult * gm;
@@ -441,7 +448,7 @@ export class Game {
         if (this._deepSeaTile(tile)) {
             // Open sea — flat sea-trade base + port boost.
             const base = GAME_CONFIG.SEA_TRADE_GOLD_PER_TILE_TICK;
-            const isAi = tile.owner !== this.humanId;
+            const isAi = this.players[tile.owner - 1]?.bot;
             const diffMult = isAi ? (this._difficulty || DIFFICULTY.normal).goldMult : 1;
             const gm = this.getPlayerModsForOwner(tile.owner).goldMult;
             const baseGold = base * diffMult * gm;
@@ -454,7 +461,7 @@ export class Game {
     _stackedTileGovIncome(tile, sources) {
         if (!tile.owner) return 0;
         if (tile.contested) return 0;
-        const isAi = tile.owner !== this.humanId;
+        const isAi = this.players[tile.owner - 1]?.bot;
         const mult = isAi ? (this._difficulty || DIFFICULTY.normal).goldMult : 1;
         const effs = [];
         for (const g of sources) {
@@ -523,7 +530,7 @@ export class Game {
 
     getPlayerModsForOwner(ownerId) {
         const p = this.players[ownerId - 1];
-        if (!p) {
+        if (!p || this.training || this.campaign) {
             return {
                 goldMult: 1,
                 effMult: 1,
@@ -560,6 +567,7 @@ export class Game {
         const owner = tile.owner;
         if (!owner) return 1;
         this._ensureIndex();
+        if (t === 'AAS' && this._d3JamTiles.length && this._patriotAasBonus(tile, owner).protected) return 1;
         let best = 1;
         for (const dTile of this._d3JamTiles) {
             if (!dTile.owner || dTile.owner === owner) continue;
@@ -604,6 +612,7 @@ export class Game {
         this.playerCount = playerCount;
         this.humanName = humanName;
         const opt = startOptions && typeof startOptions === 'object' ? startOptions : {};
+        this.training = !!opt.training;
         const humanFactionId = opt.humanFactionId != null ? opt.humanFactionId | 0 : 0;
         const humanLeaderIdx = opt.humanLeaderIdx != null ? opt.humanLeaderIdx | 0 : 0;
         this.players = [];
@@ -619,10 +628,18 @@ export class Game {
         this.defeated = new Set();
         this.gameTime = 0;
         this.startTime = 0;
+        this.lastTick = 0;
+        this.stepIndex = 0;
+        this._frameUnits = 0;
+        this._lastRealTime = null;
+        this.draw = false;
+        this.random = mulberry32(this.grid.seed ^ 0x72696f);
+        this.aiRandom = mulberry32(this.grid.seed ^ 0x626f74);
         this.speedMultiplier = 1;
         this.paused = false;
 
         if (victoryConfig) this.victoryConfig = victoryConfig;
+        if (this.victoryConfig.mode === 'last_stand') this.diplomacyEnabled = false;
 
         const diff = DIFFICULTY[this.aiDifficulty] || DIFFICULTY.normal;
         this._difficulty = diff;
@@ -633,15 +650,23 @@ export class Game {
         this.coWinners = null;
         this.diploEvents = [];
 
+        const factions = mulberry32(this.grid.seed ^ 0x613b),
+            leaders = mulberry32(this.grid.seed ^ 0x713b),
+            plans = mulberry32(this.grid.seed ^ 0x8981);
         for (let i = 1; i <= playerCount; i++) {
-            const isAi = i !== this.humanId;
+            const seat = opt.seats?.[i - 1];
+            const isAi = seat ? seat.bot === true : i !== this.humanId;
             const startGold = GAME_CONFIG.STARTING_GOLD + (isAi ? diff.startGoldDelta : 0);
-            const factionId = i === this.humanId ? ((humanFactionId % 14) + 14) % 14 : (((i * 3) % 14) + 14) % 14;
-            const leaderIdx = i === this.humanId ? ((humanLeaderIdx % 3) + 3) % 3 : i % 3;
-            const m0 = getPlayerMods(factionId, leaderIdx);
+            const factionId =
+                seat?.factionId ??
+                (isAi ? Math.floor(factions() * FACTIONS.length) : ((humanFactionId % 14) + 14) % 14);
+            const leaderIdx = seat?.leaderIdx ?? (isAi ? Math.floor(leaders() * 3) : ((humanLeaderIdx % 3) + 3) % 3);
+            const m0 = this.training ? { startMissiles: 0 } : getPlayerMods(factionId, leaderIdx);
             this.players.push({
                 id: i,
-                name: i === this.humanId ? humanName : `CPU-${i}`,
+                name: seat?.name ?? (i === this.humanId ? humanName : `CPU-${i}`),
+                bot: isAi,
+                opening: seat?.opening ?? Math.floor(plans() * 2),
                 gold: startGold,
                 missiles: GAME_CONFIG.STARTING_MISSILES + (m0.startMissiles | 0),
                 goldRate: 0,
@@ -673,29 +698,25 @@ export class Game {
             this.metPlayers[i] = new Set();
         }
 
-        const spawnPoints = this.grid.findSpawnPoints
-            ? this.grid.findSpawnPoints(playerCount)
-            : this._fallbackSpawns(playerCount);
-
-        this.players.forEach((p, i) => {
-            const sp = spawnPoints[i];
-            if (!sp) return;
-            let tile = this.grid.getTile(sp.q, sp.r);
-            if (!tile || !tile.buildable) {
-                tile = this._findNearestBuildable(sp.q, sp.r);
-            }
-            if (tile) {
-                tile.owner = p.id;
-                this.buildStructure(tile, 'G', p.id, GAME_CONFIG.STARTER_GOV_LEVEL, true);
-                const neighbor = new Hex(tile.q, tile.r)
-                    .getNeighbors()
-                    .map((h) => this.grid.getTile(h.q, h.r))
-                    .find((t) => t && t.buildable && !t.structure);
-                if (neighbor) {
-                    neighbor.owner = p.id;
-                    this.buildStructure(neighbor, 'MF', p.id, 0, true, true);
-                }
-            }
+        const starts = this.grid.findSpawnPoints(playerCount);
+        const reserved = new Set();
+        const pairs = starts.map((start) => [
+            this.grid.getTile(start.q, start.r),
+            this.grid.getTile(start.factory.q, start.factory.r),
+        ]);
+        for (const tile of pairs.flat()) {
+            if (!tile?.buildable || tile.structure || reserved.has(tile))
+                throw new Error('Invalid or occupied starting position');
+            reserved.add(tile);
+        }
+        if (pairs.length !== playerCount) throw new Error('Incomplete starting positions');
+        pairs.forEach(([capital, factory], i) => {
+            const id = i + 1;
+            capital.owner = id;
+            if (!this.buildStructure(capital, 'G', id, GAME_CONFIG.STARTER_GOV_LEVEL, true, true))
+                throw new Error('Capital placement failed');
+            factory.owner = id;
+            if (!this.buildStructure(factory, 'MF', id, 0, true, true)) throw new Error('Factory placement failed');
         });
 
         this.startTime = this.gameTime;
@@ -711,19 +732,6 @@ export class Game {
         return { glyph, initial, colorKey: `PLAYER${playerId}` };
     }
 
-    _fallbackSpawns(playerCount) {
-        const radius = this.grid.radius;
-        const spawns = [];
-        for (let i = 0; i < playerCount; i++) {
-            const angle = (i / playerCount) * Math.PI * 2 + Math.PI / 6;
-            const dist = radius * 0.72;
-            let q = Math.round(Math.cos(angle) * dist);
-            let r = Math.round(Math.sin(angle) * dist);
-            spawns.push({ q, r });
-        }
-        return spawns;
-    }
-
     _landTileCountForVictory() {
         let n = this.grid.landTileCount || 0;
         if (n > 0) return n;
@@ -733,46 +741,51 @@ export class Game {
         return Math.max(1, n);
     }
 
-    _findNearestBuildable(q, r) {
-        const maxD = Math.max(60, (this.grid.radius || 20) * 3);
-        for (let d = 0; d < maxD; d++) {
-            for (let dq = -d; dq <= d; dq++) {
-                for (let dr = Math.max(-d, -dq - d); dr <= Math.min(d, -dq + d); dr++) {
-                    const tile = this.grid.getTile(q + dq, r + dr);
-                    if (tile && tile.buildable && !tile.structure) return tile;
-                }
-            }
-        }
-        return null;
-    }
-
     // ========================================================================
     //  UPDATE / TICK
     // ========================================================================
-    update(time) {
-        if (this.paused) return;
+    get ended() {
+        return this.winner != null || this.draw || this.defeated.has(this.humanId);
+    }
 
-        const realDt = time - (this._lastRealTime || time);
+    get paused() {
+        return this._paused;
+    }
+
+    set paused(value) {
+        // No update callbacks may arrive while the tab is hidden.
+        if (value !== this._paused) this._lastRealTime = null;
+        this._paused = value;
+    }
+
+    // One simulation step per 1/60 s preserves the original 60 Hz travel times.
+    // Accumulate in 1/60 ms units to avoid drift across different refresh rates.
+    update(time, onStep) {
+        if (this.paused || this.ended) return;
+        const elapsed = Math.max(0, time - (this._lastRealTime ?? time));
         this._lastRealTime = time;
-        const gameDt = realDt * this.speedMultiplier;
-        this.gameTime += gameDt;
-
-        let tickBudget = GAME_CONFIG.MAX_TICKS_CATCHUP_PER_FRAME ?? 120;
-        while (tickBudget-- > 0 && !this.winner) {
-            if (this.gameTime - this.lastTick < this.tickRate) break;
-            this.tick();
-            this.lastTick += this.tickRate;
+        this._frameUnits += elapsed * 60 * this.speedMultiplier;
+        const steps = Math.min(GAME_CONFIG.MAX_STEPS_PER_FRAME, Math.floor((this._frameUnits + 1e-6) / 1000));
+        for (let i = 0; i < steps && !this.ended && !this.paused; i++) {
+            this._frameUnits -= 1000;
+            this.stepIndex++;
+            this.gameTime = (this.stepIndex * 1000) / 60;
+            if (this.gameTime - this.lastTick >= this.tickRate) {
+                this.lastTick += this.tickRate;
+                this.tick();
+                if (this.ended) break;
+            }
+            this.updateProjectiles();
+            this.updateStructures();
+            this.updateParticles();
+            this.pruneEvents();
+            if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - 0.6);
+            if (!this.campaign?.freezeEnemyAi) onStep?.(this, this.gameTime);
         }
-
-        this.updateProjectiles();
-        if (!this.winner) this.updateStructures();
-        this.updateParticles();
-        this.pruneEvents();
-
-        if (this.screenShake > 0) this.screenShake = Math.max(0, this.screenShake - 0.6);
     }
 
     tick() {
+        const landCounts = new Array(this.players.length).fill(0);
         const counts = new Array(this.players.length).fill(0);
         const seaCounts = new Array(this.players.length).fill(0);
         const goldRates = new Array(this.players.length).fill(0);
@@ -786,6 +799,7 @@ export class Game {
             const oi = tile.owner - 1;
             if (this._incomeTileEligible(tile)) {
                 counts[oi]++;
+                if (tile.buildable) landCounts[oi]++;
                 let bonus = this._stackedTileGovIncome(tile, govSources);
                 // Port also pays on owned shore-water tiles (not on pure-land tiles).
                 if (!tile.buildable) bonus += this._stackedPortSeaIncome(tile, portSources);
@@ -799,7 +813,7 @@ export class Game {
                 let income = 0;
                 const stRate = GAME_CONFIG.SEA_TRADE_GOLD_PER_TILE_TICK;
                 if (stRate > 0) {
-                    const isAi = tile.owner !== this.humanId;
+                    const isAi = this.players[tile.owner - 1]?.bot;
                     const diffMult = isAi ? (this._difficulty || DIFFICULTY.normal).goldMult : 1;
                     const gm = this.getPlayerModsForOwner(tile.owner).goldMult;
                     income += stRate * gm * diffMult;
@@ -837,7 +851,7 @@ export class Game {
                 const others = Math.max(0, govCount[oi] - 1); // count Govs OTHER than the owner's first
                 const ports = ptCount[oi];
                 const gm = this.getPlayerModsForOwner(ownerId).goldMult ?? 1;
-                const isAi = ownerId !== this.humanId;
+                const isAi = this.players[ownerId - 1]?.bot;
                 const diffMult = isAi ? (this._difficulty || DIFFICULTY.normal).goldMult : 1;
                 for (const t of hubs) {
                     const st = t.structure.stats;
@@ -861,7 +875,7 @@ export class Game {
             const stats = tile.structure.stats;
             const owner = tile.owner;
             const oi = owner - 1;
-            const isAi = owner !== this.humanId;
+            const isAi = this.players[owner - 1]?.bot;
             const diffMult = isAi ? (this._difficulty || DIFFICULTY.normal).goldMult : 1;
             const gm = this.getPlayerModsForOwner(owner).goldMult ?? 1;
             let added = 0;
@@ -905,6 +919,10 @@ export class Game {
                     if (toVault > 0) {
                         tile.structure._vaultStored = cur + toVault;
                         added -= toVault;
+                        if (tile.structure._vaultStored >= stats.vaultCap) {
+                            added += tile.structure._vaultStored;
+                            tile.structure._vaultStored = 0;
+                        }
                     }
                 }
                 this.players[oi].gold += added;
@@ -925,6 +943,7 @@ export class Game {
         for (const tile of this.grid.tiles.values()) {
             if (!tile.structure || !tile.owner || tile.contested) continue;
             const stats = tile.structure.stats;
+            if (stats.regenSelf) tile.hp = Math.min(tile.maxHp, tile.hp + stats.regenSelf * tickSec);
             if (!stats.repairAura || !stats.repairAuraRange) continue;
             const heal = stats.repairAura * tickSec;
             if (heal <= 0) continue;
@@ -938,12 +957,19 @@ export class Game {
                     target.hp = Math.min(target.maxHp, target.hp + heal);
                 }
             }
-            // Self-regen (Indonesia Garuda Island Fort).
-            if (stats.regenSelf && tile.hp < tile.maxHp) {
-                tile.hp = Math.min(tile.maxHp, tile.hp + stats.regenSelf * tickSec);
-            }
         }
 
+        this._ensureIndex();
+        for (const t of this._structureTiles) {
+            const cfg = t.structure.stats.timeScaleHpRange;
+            if (cfg) {
+                const max = Math.floor(
+                    t.structure.stats.hp * (1 + Math.min(cfg.cap, (cfg.hpPerMin * this.gameTime) / 60000))
+                );
+                t.hp = Math.min(max, t.hp + Math.max(0, max - t.maxHp));
+                t.maxHp = max;
+            }
+        }
         // HP regen — base 0.8%/s, with G3 "Capitol" 2× aura, FIN sisu 2× self, and M3 "Insurgency" allowing regen while contested.
         const now = this.gameTime;
         for (const tile of this.grid.tiles.values()) {
@@ -961,10 +987,14 @@ export class Game {
             if (tile.structure.type === 'SU' && tile.structure.level === 2 && this._suSignatureId(tile) === 'sisu') {
                 mult *= 2;
             }
-            tile.hp = Math.min(tile.maxHp, tile.hp + tile.maxHp * GAME_CONFIG.HP_REGEN_RATE * mult);
+            tile.hp = Math.min(
+                tile.maxHp,
+                tile.hp + tile.maxHp * GAME_CONFIG.HP_REGEN_RATE * mult + (tile.structure.stats.lakePatrolRegen || 0)
+            );
         }
 
         this.players.forEach((p, i) => {
+            p.landCount = landCounts[i];
             p.tileCount = counts[i];
             p.seaTileCount = seaCounts[i];
             p.goldRate = goldRates[i];
@@ -1071,7 +1101,16 @@ export class Game {
             for (let dq = -vr; dq <= vr; dq++) {
                 for (let dr = Math.max(-vr, -dq - vr); dr <= Math.min(vr, -dq + vr); dr++) {
                     const key = `${tile.q + dq},${tile.r + dr}`;
-                    if (this.grid.tiles.has(key)) {
+                    const observed = this.grid.tiles.get(key);
+                    if (observed) {
+                        // Any friendly observer inside the reveal radius can expose a low-profile tile.
+                        const stats = observed.structure?.stats;
+                        if (
+                            observed.owner !== player.id &&
+                            stats?.lowProfile &&
+                            Hex.distance(tile, observed) > (stats.lowProfileRevealRange ?? 2)
+                        )
+                            continue;
                         player.fogVisible.add(key);
                         player.fogExplored.add(key);
                     }
@@ -1139,8 +1178,9 @@ export class Game {
     }
 
     areAllied(a, b) {
-        if (!this.diplomacyEnabled) return false;
         if (a === b) return false;
+        if (this.victoryConfig.mode === 'last_stand') return !!a && !!b && a !== this.humanId && b !== this.humanId;
+        if (!this.diplomacyEnabled) return false;
         if (a == null || b == null) return false;
         const rel = this.relations[relKey(a, b)];
         return !!(rel && rel.status === 'peace');
@@ -1283,6 +1323,7 @@ export class Game {
     }
 
     setDiplomacyEnabled(enabled) {
+        if (this.victoryConfig.mode === 'last_stand') return;
         this.diplomacyEnabled = !!enabled;
         if (!this.diplomacyEnabled) this.resetAllRelations();
     }
@@ -1315,7 +1356,7 @@ export class Game {
         mul *= this.getPlayerModsForOwner(tile.owner).effMult ?? 1;
         // L3 Port: friendly navy in radius fires faster (lower mult = faster).
         const t = tile.structure?.type;
-        if ((t === 'DDG' || t === 'AF' || t === 'SSG') && this._inFriendlyL3PortAura(tile, tile.owner)) {
+        if (NAVY_BUILD_TYPES.has(t) && this._inFriendlyL3PortAura(tile, tile.owner)) {
             mul *= GAME_CONFIG.PORT_L3_NAVY_INTERVAL_MULT;
         }
         // China HQ-9 Magazine Park: adjacent friendly launchers (RL/AB/SU/CV/SSG/B) fire faster.
@@ -1363,11 +1404,52 @@ export class Game {
     // ========================================================================
     //  STRUCTURE TICK LOGIC
     // ========================================================================
+    factoryBatch(tile) {
+        const stats = tile.structure.stats;
+        let prodMult = GAME_CONFIG.MF_GLOBAL_PRODUCTION_MULT;
+        if (tile.structure.level !== 2 && this._mfNeighborOfFriendlyMF3(tile)) {
+            // Non-MF3 factory neighbouring a friendly MF3 — original aura buff.
+            prodMult *= GAME_CONFIG.MF_L3_NEIGHBOR_PRODUCTION_MULT;
+        } else if (tile.structure.level === 2) {
+            // MF3 "Arsenal" self-boost: count adjacent friendly MFs (any tier) and add 15% each (capped).
+            const h = new Hex(tile.q, tile.r);
+            let neighborMFs = 0;
+            for (const n of h.getNeighbors()) {
+                const nt = this.grid.getTile(n.q, n.r);
+                if (nt?.structure?.type === 'MF' && nt.owner === tile.owner) neighborMFs++;
+            }
+            const bonus = Math.min(
+                GAME_CONFIG.MF_L3_SELF_BONUS_CAP,
+                neighborMFs * GAME_CONFIG.MF_L3_SELF_BONUS_PER_ADJACENT_MF
+            );
+            prodMult *= 1 + bonus;
+        }
+        prodMult *= this.getPlayerModsForOwner(tile.owner).mfMult ?? 1;
+        // Russia Iskander Bunker Depot / China HQ-9 Magazine Park — adjacency rate boost.
+        prodMult *= this._mfRateBoostMultFor(tile, tile.owner);
+        // GBR PJHQ flagship MF output bonus.
+        if (tile.structure._flagshipOutput) prodMult *= tile.structure._flagshipOutput;
+
+        // Round cumulative production, never individual cycles. Carry signed
+        // millionths through upgrades so even a 0.94 starter pays on cycle 1.
+        const scale = 1_000_000;
+        const units = Math.round(stats.missilesProduced * prodMult * scale);
+        const total = units + (tile.structure.productionRemainder ?? 0);
+        const next = Math.round(total / scale);
+        return { average: units / scale, next, remainder: total - next * scale };
+    }
+
+    _minimumMissiles(s) {
+        const cost = s.stats.missilesPerShot;
+        return s.type === 'AB' && s.level === 2 ? Math.min(GAME_CONFIG.AB_L3_STEALTH_MISSILES, cost) : cost;
+    }
+
     updateStructures() {
+        this._ensureIndex();
         const time = this.gameTime;
         this._missileSmartPlayers = GAME_CONFIG.MISSILE_SMART_PRIORITY ? new Set() : null;
 
-        for (const tile of this.grid.tiles.values()) {
+        for (const tile of this._structureTiles) {
             if (!tile.structure) continue;
             // M3 "Insurgency": Lv3 Militia HQ may continue to operate (fire, regen, influence) on contested tiles.
             const m3Insurgent =
@@ -1395,30 +1477,9 @@ export class Game {
 
             if (s.type === 'MF') {
                 if (time - tile.lastAction > stats.produceInterval * eff) {
-                    let prodMult = GAME_CONFIG.MF_GLOBAL_PRODUCTION_MULT;
-                    if (tile.structure.level !== 2 && this._mfNeighborOfFriendlyMF3(tile)) {
-                        // Non-MF3 factory neighbouring a friendly MF3 — original aura buff.
-                        prodMult *= GAME_CONFIG.MF_L3_NEIGHBOR_PRODUCTION_MULT;
-                    } else if (tile.structure.level === 2) {
-                        // MF3 "Arsenal" self-boost: count adjacent friendly MFs (any tier) and add 15% each (capped).
-                        const h = new Hex(tile.q, tile.r);
-                        let neighborMFs = 0;
-                        for (const n of h.getNeighbors()) {
-                            const nt = this.grid.getTile(n.q, n.r);
-                            if (nt?.structure?.type === 'MF' && nt.owner === tile.owner) neighborMFs++;
-                        }
-                        const bonus = Math.min(
-                            GAME_CONFIG.MF_L3_SELF_BONUS_CAP,
-                            neighborMFs * GAME_CONFIG.MF_L3_SELF_BONUS_PER_ADJACENT_MF
-                        );
-                        prodMult *= 1 + bonus;
-                    }
-                    prodMult *= this.getPlayerModsForOwner(tile.owner).mfMult ?? 1;
-                    // Russia Iskander Bunker Depot / China HQ-9 Magazine Park — adjacency rate boost.
-                    prodMult *= this._mfRateBoostMultFor(tile, tile.owner);
-                    // GBR PJHQ flagship MF output bonus.
-                    if (tile.structure._flagshipOutput) prodMult *= tile.structure._flagshipOutput;
-                    p.missiles += Math.floor(stats.missilesProduced * prodMult);
+                    const { next, remainder } = this.factoryBatch(tile);
+                    p.missiles += next;
+                    s.productionRemainder = remainder;
                     tile.lastAction = time;
                 }
                 continue;
@@ -1429,7 +1490,7 @@ export class Game {
                     if (
                         s.type === 'AAS' &&
                         tile.structure.level === 2 &&
-                        Math.random() < GAME_CONFIG.AAS_L3_BONUS_RECHARGE_CHANCE
+                        this.random() < GAME_CONFIG.AAS_L3_BONUS_RECHARGE_CHANCE
                     ) {
                         add += 1;
                     }
@@ -1443,7 +1504,7 @@ export class Game {
             }
             if (s.type === 'B') {
                 if (time - tile.lastAction > stats.interval * eff) {
-                    if (this.fireGround(tile, 'ground')) tile.lastAction = time;
+                    this.fireGround(tile, 'ground');
                 }
                 continue;
             }
@@ -1500,7 +1561,7 @@ export class Game {
         }
 
         const missileReadyByPlayer = new Map();
-        for (const tile of this.grid.tiles.values()) {
+        for (const tile of this._structureTiles) {
             if (!tile.structure) continue;
             if (tile.contested) continue;
             const s = tile.structure;
@@ -1521,16 +1582,8 @@ export class Game {
             const p = this.players[tile.owner - 1];
             const eff = this.effFor(tile);
             if (time - tile.lastAction <= stats.interval * eff) continue;
-            // Pre-stocked silos (Iran Fateh) carry their own ammo and don't consume player missiles.
-            const usesPreStock = stats.preStock != null;
-            const minMissiles =
-                s.type === 'AB' && tile.structure.level === 2
-                    ? Math.min(GAME_CONFIG.AB_L3_STEALTH_MISSILES, stats.missilesPerShot)
-                    : isFactionOffOrNav
-                      ? (stats.missilesPerShot ?? 1)
-                      : stats.missilesPerShot;
-            if (!usesPreStock && !isFactionOffOrNav && p.missiles < minMissiles) continue;
-            if (!usesPreStock && isFactionOffOrNav && p.missiles < minMissiles) continue;
+            if (p.missiles < this._minimumMissiles(s)) continue;
+            if (stats.preStock != null && s._preStockUsed >= stats.preStock) continue;
             const pid = tile.owner;
             if (!missileReadyByPlayer.has(pid)) missileReadyByPlayer.set(pid, []);
             missileReadyByPlayer.get(pid).push({ tile, eff });
@@ -1563,6 +1616,7 @@ export class Game {
                     const pa = ta ? this.missileTargetPriority(pid, ta, inc, a.tile) : -Infinity;
                     const pb = tb ? this.missileTargetPriority(pid, tb, inc, b.tile) : -Infinity;
                     if (pb !== pa) return pb - pa;
+                    if (a.tile.lastAction !== b.tile.lastAction) return a.tile.lastAction - b.tile.lastAction;
                     if (a.tile.q !== b.tile.q) return a.tile.q - b.tile.q;
                     return a.tile.r - b.tile.r;
                 });
@@ -1571,11 +1625,8 @@ export class Game {
                 const stats = tile.structure.stats;
                 const s = tile.structure;
                 if (time - tile.lastAction <= stats.interval * eff) continue;
-                const minM =
-                    s.type === 'AB' && tile.structure.level === 2
-                        ? Math.min(GAME_CONFIG.AB_L3_STEALTH_MISSILES, stats.missilesPerShot)
-                        : stats.missilesPerShot;
-                if (p.missiles < minM) continue;
+                // Earlier entries may have spent the remaining shared stock.
+                if (p.missiles < this._minimumMissiles(s)) continue;
                 if (s.type === 'RL') {
                     if (this.fireRocket(tile)) tile.lastAction = time;
                 } else if (s.type === 'AB') {
@@ -1863,21 +1914,24 @@ export class Game {
         return best.tile;
     }
 
+    canTarget(source, target, range) {
+        return (
+            !!target?.structure &&
+            !!target.owner &&
+            target.owner !== source.owner &&
+            !this.areAllied(target.owner, source.owner) &&
+            Hex.distance(source, target) <= range &&
+            this.isVisibleTo(target, source.owner)
+        );
+    }
+
     _resolveTargetWithFlags(tile, stats, opts = {}) {
         const assigned = tile.structure?.target;
         if (assigned) {
             const live = this.grid.getTile(assigned.q, assigned.r);
-            if (live) {
-                const d = Hex.distance(tile, live);
-                if (
-                    d <= stats.range &&
-                    live.owner !== tile.owner &&
-                    live.structure &&
-                    !this.areAllied(live.owner, tile.owner)
-                ) {
-                    return { target: live, fromManual: true };
-                }
-            }
+            if (this.canTarget(tile, live, stats.range)) return { target: live, fromManual: true };
+            // Retain a coordinate through temporary sight loss. Clear stale visible orders.
+            if (!live || this.isVisibleTo(live, tile.owner)) this.clearAssignedTarget(tile);
         }
         return {
             target: this.autoTarget(tile, stats.range, opts),
@@ -1892,25 +1946,9 @@ export class Game {
     autoTarget(source, range, opts = {}) {
         this._ensureIndex();
         const candidates = [];
-        const lowProfileCandidates = [];
         for (const tile of this._structureTiles) {
-            if (!tile.owner || tile.owner === source.owner) continue;
-            if (this.areAllied(tile.owner, source.owner)) continue;
-            const d = Hex.distance(source, tile);
-            if (d > range) continue;
-            // Low-profile structures (Vietnam Pechora/Kilo/Tunnel, Japan Mogami): only
-            // attackable when within `lowProfileRevealRange` hexes. Outside that they're
-            // deprioritized — only chosen if there are no normal candidates.
-            const lpr = tile.structure?.stats?.lowProfileRevealRange;
-            if (tile.structure?.stats?.lowProfile && lpr != null && d > lpr) {
-                lowProfileCandidates.push({ tile, d, hp: tile.hp });
-                continue;
-            }
-            candidates.push({ tile, d, hp: tile.hp });
-        }
-        if (candidates.length === 0 && lowProfileCandidates.length > 0) {
-            // No visible targets — fall through to low-profile.
-            candidates.push(...lowProfileCandidates);
+            if (!this.canTarget(source, tile, range)) continue;
+            candidates.push({ tile, d: Hex.distance(source, tile), hp: tile.hp });
         }
         if (!candidates.length) return null;
 
@@ -2021,6 +2059,43 @@ export class Game {
     // ========================================================================
     //  FIRING
     // ========================================================================
+    // A signal cell links one nearby launcher. Links never stack or alter catalog data.
+    _refreshLinks() {
+        this._ensureIndex();
+        const active = this._structureTiles;
+        for (const tile of active) {
+            const s = tile.structure;
+            if (s.type === 'RL' && s.link) {
+                s.stats = UNIT_STATS.RL.levels[s.level];
+                delete s.link;
+            }
+        }
+        for (const t of active) {
+            const cell = t.structure;
+            if (!cell.stats.surveillanceRangeBonus || t.contested) continue;
+            let nearest = null,
+                d = cell.stats.range;
+            for (const tile of active) {
+                if (tile.owner !== t.owner || tile.structure.type !== 'RL' || tile.structure.link || tile.contested)
+                    continue;
+                const distance = Hex.distance(tile, t);
+                if (distance <= d && (!nearest || distance < d)) {
+                    d = distance;
+                    nearest = tile;
+                }
+            }
+            if (!nearest) continue;
+            const s = nearest.structure,
+                base = UNIT_STATS.RL.levels[s.level];
+            s.link = cell;
+            s.stats = {
+                ...base,
+                range: Math.floor(base.range * (1 + cell.stats.surveillanceRangeBonus)),
+                damage: base.damage * (1 + cell.stats.surveillanceDmgBonus),
+            };
+        }
+    }
+
     fireRocket(tile) {
         const p = this.players[tile.owner - 1];
         const stats = tile.structure.stats;
@@ -2037,11 +2112,14 @@ export class Game {
             this._autoTargetAllocMap.set(k, (this._autoTargetAllocMap.get(k) || 0) + 1);
         }
         const count = stats.projectiles || 1;
-        const splash = stats.splash && tile.structure.level === 2 && Math.random() < GAME_CONFIG.RL_L3_SPLASH_CHANCE;
+        const cell = tile.structure.link;
+        const crit = cell?.stats.firstSalvoCrit && !cell.usedCrit ? cell.stats.firstSalvoCrit : 1;
+        if (crit !== 1) cell.usedCrit = true;
+        const splash = stats.splash && tile.structure.level === 2 && this.random() < GAME_CONFIG.RL_L3_SPLASH_CHANCE;
         for (let i = 0; i < count; i++) {
             this.spawnProjectile(tile, target, {
                 type: 'rocket',
-                damage: stats.damage,
+                damage: stats.damage * crit,
                 speed: 3.0,
                 interceptable: stats.interceptable !== false,
                 trail: true,
@@ -2063,7 +2141,7 @@ export class Game {
         if (!target) return false;
 
         const isAb3 = tile.structure.type === 'AB' && tile.structure.level === 2;
-        const stealth = isAb3 && Math.random() < GAME_CONFIG.AB_L3_STEALTH_CHANCE;
+        const stealth = isAb3 && this.random() < GAME_CONFIG.AB_L3_STEALTH_CHANCE;
         const missilesCost = stealth ? GAME_CONFIG.AB_L3_STEALTH_MISSILES : stats.missilesPerShot;
         if (p.missiles < missilesCost) return false;
 
@@ -2180,7 +2258,7 @@ export class Game {
         // SSG3 "Bastion": 25% of cruise missiles fire as stealth (non-interceptable).
         const isSsg3 = s.type === 'SSG' && tile.structure.level === 2;
         for (let i = 0; i < (stats.projectiles || 1); i++) {
-            const stealth = isSsg3 && Math.random() < GAME_CONFIG.SSG_L3_STEALTH_CHANCE;
+            const stealth = isSsg3 && this.random() < GAME_CONFIG.SSG_L3_STEALTH_CHANCE;
             this.spawnProjectile(tile, target, {
                 type: 'cruise',
                 damage: dmg,
@@ -2279,10 +2357,7 @@ export class Game {
         // USA Stryker BCT paint aura: bonus damage + faster cadence on the painted tile.
         const paint = this._strykerPaintMultsFor(tile, tile.owner, target);
         if (paint.dmgBonus) dmg *= 1 + paint.dmgBonus;
-        if (paint.rateBonus) {
-            // Shrink time-until-next-fire: pretend last action happened slightly later.
-            tile.lastAction = this.gameTime + Math.floor((stats.interval || 0) * paint.rateBonus);
-        }
+        tile.lastAction = this.gameTime - Math.floor(stats.interval * paint.rateBonus * this.effFor(tile));
         const count = stats.projectiles || 1;
         for (let i = 0; i < count; i++) {
             this.spawnProjectile(tile, target, {
@@ -2377,7 +2452,8 @@ export class Game {
         const s = tile.structure;
         const stats = s.stats;
         const cat = factionUnitCategory(s.type);
-        if (cat === 'def' || cat === 'eco') return false; // these don't fire here
+        if (cat === 'def' || cat === 'eco') return false;
+        if ((stats.missilesPerShot ?? 0) > p.missiles) return false; // these don't fire here
 
         // Charge-up enforced via initial cooldown set in buildStructure — no per-fire check needed here.
 
@@ -2389,6 +2465,7 @@ export class Game {
 
         // Gold-per-shot (Saudi Royal Guard) — bankrupt = no fire.
         if (stats.goldPerShot && p.gold < stats.goldPerShot) return false;
+        if (stats.preStock != null && (s._preStockUsed ?? 0) >= stats.preStock) return false;
 
         // Utility/support units with no damage and no projectiles (USA Joint Targeting Cell, USA Stryker BCT)
         // tick for aura upkeep but never spawn projectiles. Their effects (paint/surveillance/range buff)
@@ -2397,7 +2474,7 @@ export class Game {
             // For paint aura (Stryker), set the painted tile to the current resolveTarget if any.
             if (stats.paintAura) {
                 const tgt = this.resolveTarget(tile, stats);
-                if (tgt) s._paintedTile = { q: tgt.q, r: tgt.r };
+                s._paintedTile = tgt ? { q: tgt.q, r: tgt.r } : null;
             }
             s.lastFiredAt = this.gameTime;
             return true;
@@ -2490,16 +2567,8 @@ export class Game {
             p.gold -= stats.goldPerShot;
             p.stats.goldSpent += stats.goldPerShot;
         }
-        if (stats.preStock != null) {
-            s._preStockUsed = (s._preStockUsed || 0) + 1;
-            if (s._preStockUsed > stats.preStock) {
-                // Out of pre-stock — refuse fire.
-                s._preStockUsed = stats.preStock;
-                return false;
-            }
-        } else if (stats.missilesPerShot && cat !== 'gnd') {
-            p.missiles -= stats.missilesPerShot;
-        }
+        if (stats.preStock != null) s._preStockUsed = (s._preStockUsed ?? 0) + 1;
+        p.missiles -= stats.missilesPerShot ?? 0;
         if (stats.lifetimeShots != null) s._lifeShotsUsed = (s._lifeShotsUsed || 0) + 1;
 
         s.lastFiredAt = this.gameTime;
@@ -2542,7 +2611,7 @@ export class Game {
                 // Türkiye Anadolu — one drone per volley is stealth (non-interceptable).
                 const isStealthExtra = stats.stealthExtraProj && i === 0;
                 // Poland NSM Coastal — afPierceChance grants a per-shot roll to bypass the first AF layer.
-                const afPierce = stats.afPierceChance && Math.random() < stats.afPierceChance;
+                const afPierce = stats.afPierceChance && this.random() < stats.afPierceChance;
                 this.spawnProjectile(tile, target, {
                     type: projType,
                     damage: dmg,
@@ -2629,9 +2698,7 @@ export class Game {
         const range = stats.range || 5;
         for (const cand of this._structureTiles || []) {
             if (out.length >= n) break;
-            if (!cand.structure || cand.owner === tile.owner) continue;
-            if (this.areAllied(cand.owner, tile.owner)) continue;
-            if (Hex.distance(tile, cand) > range) continue;
+            if (!this.canTarget(tile, cand, range)) continue;
             const k = `${cand.q},${cand.r}`;
             if (seen.has(k)) continue;
             seen.add(k);
@@ -2760,11 +2827,11 @@ export class Game {
                 if (!t.structure.stats.range) continue;
                 const hex = this.grid.pixelToHex(proj.x, proj.y);
                 if (Hex.distance(hex, t) > t.structure.stats.range) continue;
-                if (Math.random() > t.structure.stats.koralSpoof) continue;
+                if (this.random() > t.structure.stats.koralSpoof) continue;
                 // Pick a random friendly tile belonging to the spoofer.
                 const friendlyTiles = (this._structureTiles || []).filter((x) => x.owner === t.owner && x !== t);
                 if (friendlyTiles.length === 0) break;
-                const pick = friendlyTiles[(Math.random() * friendlyTiles.length) | 0];
+                const pick = friendlyTiles[(this.random() * friendlyTiles.length) | 0];
                 const newEnd = this.grid.hexToPixel(pick.q, pick.r);
                 proj.targetQR = { q: pick.q, r: pick.r };
                 proj.targetX = newEnd.x;
@@ -2854,7 +2921,7 @@ export class Game {
             if (interceptor?.stats) interceptor.stats.missilesIntercepted++;
             // ITA SAMP/T reflect-intercept: chance to return-fire at the source for a fraction of the original damage.
             const reflect = best.structure.stats?.reflectIntercept;
-            if (reflect && Math.random() < reflect && proj.fromQR) {
+            if (reflect && this.random() < reflect && proj.fromQR) {
                 const sourceTile = this.grid.getTile(proj.fromQR.q, proj.fromQR.r);
                 if (sourceTile?.structure && sourceTile.owner === proj.owner) {
                     const reflectDmg = (proj.damage || 0) * (best.structure.stats.reflectDmgMult || 0.5);
@@ -2899,7 +2966,7 @@ export class Game {
         this.screenShake = Math.min(10, this.screenShake + tier.shake);
         if (tile && this._humanSees(tile)) SFX.play(tier.sfx);
 
-        if (tile && tile.structure && this.areAllied(tile.owner, proj.owner)) {
+        if (tile?.structure && (tile.owner === proj.owner || this.areAllied(tile.owner, proj.owner))) {
             return;
         }
 
@@ -2917,7 +2984,7 @@ export class Game {
             if (ewElig) {
                 const ew = this._ewCoverageFor(tile, tile.owner);
                 if (ew) {
-                    if (ew.cancelChance > 0 && Math.random() < ew.cancelChance) {
+                    if (ew.cancelChance > 0 && this.random() < ew.cancelChance) {
                         // Spoofed: missile passes harmlessly. Skip damage entirely.
                         this.logEvent(proj.owner, tile.owner, 'defense', `EW jammer spoofed incoming ${proj.type}`);
                         return;
@@ -2942,52 +3009,7 @@ export class Game {
             ) {
                 dmg *= GAME_CONFIG.AF3_ILLUM_DMG_MULT;
             }
-            if (this._inFriendlyL3BarracksCommandAura(tile, tile.owner)) {
-                dmg *= GAME_CONFIG.BARRACKS_L3_COMMAND_IN_MULT;
-            }
-            // ITA "aegis_aura": friendly L3 Aster Battery within 3 hex reduces incoming damage by 15%.
-            if (this._inFriendlyAegisAura(tile, tile.owner)) dmg *= 0.85;
-            // Faction-unique DR aura (Switzerland Réduit, Japan Logistics Hub L3).
-            const drMult = this._friendlyDrAuraMult(tile, tile.owner);
-            if (drMult < 1) dmg *= drMult;
-            // Switzerland Réduit Casemate splash-resist.
-            if (proj.splash && tile.structure?.stats?.splashResist) dmg *= 1 - tile.structure.stats.splashResist;
-            // Bunker Lv3 "Hardened": the bunker itself takes 25% less damage from all sources.
-            if (tile.structure.type === 'BUNK' && tile.structure.level === 2) {
-                dmg *= GAME_CONFIG.BUNK_L3_TAKEN_MULT;
-            }
-            dmg *= this.getPlayerModsForOwner(tile.owner).takenMult ?? 1;
-            tile.hp -= dmg;
-            tile.lastDamageTime = this.gameTime;
-
-            const attacker = this.players[proj.owner - 1];
-            const defender = this.players[tile.owner - 1];
-            if (attacker) attacker.stats.damageDealt += dmg;
-            if (defender) defender.stats.damageTaken += dmg;
-
-            if (tile.owner === this.humanId && proj.owner !== this.humanId) {
-                this.pushEvent({ kind: 'hit', tile: { q: tile.q, r: tile.r }, t: this.gameTime });
-                this.lastOwnDamageTile = { q: tile.q, r: tile.r };
-            }
-
-            const st = tile.structure;
-            const structName = st?.displayName || UNIT_STATS[st?.type]?.name || st?.type;
-            this.logEvent(
-                proj.owner,
-                tile.owner,
-                'hit',
-                `${proj.type} hit ${structName} (-${Math.round(dmg * 10) / 10} HP)`
-            );
-
-            if (tile.hp <= 0) {
-                // Capture base build cost BEFORE destroyStructure() nulls the reference (KSA gilded refund).
-                const victimBaseCost = UNIT_STATS[st?.type]?.levels?.[0]?.cost || 0;
-                const victimOwner = tile.owner;
-                this.destroyStructure(tile, proj.owner);
-                this._onSU3Kill(proj, victimBaseCost, victimOwner);
-                this._onFactionKill(proj, victimBaseCost, victimOwner, tile);
-                this._trackRecentLoss(victimOwner, tile);
-            }
+            this._applyDamage(proj, tile, dmg);
         }
 
         // IDN KCR Missile Cutter Dock — line-pierce: after the primary impact, chain through up to
@@ -3005,20 +3027,7 @@ export class Game {
                     const nextTile = this.grid.getTile(curQ, curR);
                     if (!nextTile?.structure || !nextTile.owner) break;
                     if (this.areAllied(nextTile.owner, proj.owner) || nextTile.owner === proj.owner) break;
-                    let pdmg = curDmg;
-                    pdmg *= this.getPlayerModsForOwner(nextTile.owner).takenMult ?? 1;
-                    nextTile.hp -= pdmg;
-                    nextTile.lastDamageTime = this.gameTime;
-                    const atk = this.players[proj.owner - 1];
-                    const def = this.players[nextTile.owner - 1];
-                    if (atk) atk.stats.damageDealt += pdmg;
-                    if (def) def.stats.damageTaken += pdmg;
-                    if (nextTile.hp <= 0) {
-                        const baseCost = UNIT_STATS[nextTile.structure.type]?.levels?.[0]?.cost || 0;
-                        const vOwner = nextTile.owner;
-                        this.destroyStructure(nextTile, proj.owner);
-                        this._onFactionKill(proj, baseCost, vOwner, nextTile);
-                    }
+                    this._applyDamage(proj, nextTile, curDmg);
                     curDmg *= 0.75;
                     curQ += dq;
                     curR += dr;
@@ -3026,56 +3035,74 @@ export class Game {
             }
         }
 
-        // Splash: RL3 (rocket) uses RL_L3_SPLASH_MULT; IRN kamikaze drones 28% (3 projectiles per volley
-        // means the expected per-volley splash is already large); ICBM 100% (full damage to all adjacent).
-        if (
-            proj.splash &&
-            (proj.type === 'rocket' || proj.type === 'icbm' || (proj.type === 'drone' && proj.suL3 === 'kamikaze'))
-        ) {
-            const origin = new Hex(proj.targetQR.q, proj.targetQR.r);
-            const splashFrac =
+        if (proj.splash) {
+            const fraction =
                 proj.type === 'icbm'
                     ? GAME_CONFIG.ICBM_SPLASH_MULT
-                    : proj.type === 'rocket'
-                      ? GAME_CONFIG.RL_L3_SPLASH_MULT
-                      : 0.28;
-            let splashBase = proj.damage * splashFrac;
-            for (const n of origin.getNeighbors()) {
-                const nt = this.grid.getTile(n.q, n.r);
-                if (!nt?.structure || !nt.owner) continue;
-                if (this.areAllied(nt.owner, proj.owner)) continue;
-                let sdmg = splashBase;
-                if (this._inFriendlyL3BarracksCommandAura(nt, nt.owner)) {
-                    sdmg *= GAME_CONFIG.BARRACKS_L3_COMMAND_IN_MULT;
-                }
-                sdmg *= this.getPlayerModsForOwner(nt.owner).takenMult ?? 1;
-                nt.hp -= sdmg;
-                nt.lastDamageTime = this.gameTime;
-                const atk = this.players[proj.owner - 1];
-                const def = this.players[nt.owner - 1];
-                if (atk) atk.stats.damageDealt += sdmg;
-                if (def) def.stats.damageTaken += sdmg;
-                if (nt.owner === this.humanId && proj.owner !== this.humanId) {
-                    this.pushEvent({ kind: 'hit', tile: { q: nt.q, r: nt.r }, t: this.gameTime });
-                    this.lastOwnDamageTile = { q: nt.q, r: nt.r };
-                }
-                const nst = nt.structure;
-                const sn = nst?.displayName || UNIT_STATS[nst?.type]?.name || nst?.type;
-                this.logEvent(
-                    proj.owner,
-                    nt.owner,
-                    'hit',
-                    `${proj.type === 'rocket' ? 'rocket splash' : 'kamikaze splash'} ${sn} (-${Math.round(sdmg * 10) / 10} HP)`
-                );
-                if (nt.hp <= 0) {
-                    const baseCost = UNIT_STATS[nst?.type]?.levels?.[0]?.cost || 0;
-                    const vOwner = nt.owner;
-                    this.destroyStructure(nt, proj.owner);
-                    this._onSU3Kill(proj, baseCost, vOwner);
-                    this._onFactionKill(proj, baseCost, vOwner, nt);
-                    this._trackRecentLoss(vOwner, nt);
-                }
+                    : proj.suL3 === 'kamikaze'
+                      ? 0.28
+                      : GAME_CONFIG.RL_L3_SPLASH_MULT;
+            for (const other of this.grid.getTilesInRadius(proj.targetQR, proj.splashRadius ?? 1)) {
+                if (other !== tile) this._applyDamage(proj, other, proj.damage * fraction, true);
             }
+        }
+    }
+
+    _applyDamage(proj, tile, dmg, area = false) {
+        if (!tile?.structure || !tile.owner || tile.owner === proj.owner || this.areAllied(tile.owner, proj.owner))
+            return;
+        if (this._inFriendlyL3BarracksCommandAura(tile, tile.owner)) {
+            dmg *= GAME_CONFIG.BARRACKS_L3_COMMAND_IN_MULT;
+        }
+        // ITA "aegis_aura": friendly L3 Aster Battery within 3 hex reduces incoming damage by 15%.
+        if (this._inFriendlyAegisAura(tile, tile.owner)) dmg *= 0.85;
+        // Faction-unique DR aura (Switzerland Réduit, Japan Logistics Hub L3).
+        const drMult = this._friendlyDrAuraMult(tile, tile.owner);
+        if (drMult < 1) dmg *= drMult;
+        // Switzerland Réduit Casemate splash-resist.
+        if (area && tile.structure?.stats?.splashResist) dmg *= 1 - tile.structure.stats.splashResist;
+        // Bunker Lv3 "Hardened": the bunker itself takes 25% less damage from all sources.
+        if (tile.structure.type === 'BUNK' && tile.structure.level === 2) {
+            dmg *= GAME_CONFIG.BUNK_L3_TAKEN_MULT;
+        }
+        if (
+            tile.structure.type === 'SU' &&
+            tile.structure.level === 2 &&
+            this._suSignatureId(tile) === 'entrenched' &&
+            this.isCoastalLand(tile)
+        )
+            dmg *= 0.75;
+        dmg *= this.getPlayerModsForOwner(tile.owner).takenMult ?? 1;
+        tile.hp -= dmg;
+        tile.lastDamageTime = this.gameTime;
+
+        const attacker = this.players[proj.owner - 1];
+        const defender = this.players[tile.owner - 1];
+        if (attacker) attacker.stats.damageDealt += dmg;
+        if (defender) defender.stats.damageTaken += dmg;
+
+        if (tile.owner === this.humanId && proj.owner !== this.humanId) {
+            this.pushEvent({ kind: 'hit', tile: { q: tile.q, r: tile.r }, t: this.gameTime });
+            this.lastOwnDamageTile = { q: tile.q, r: tile.r };
+        }
+
+        const st = tile.structure;
+        const structName = st?.displayName || UNIT_STATS[st?.type]?.name || st?.type;
+        this.logEvent(
+            proj.owner,
+            tile.owner,
+            'hit',
+            `${proj.type}${area ? ' splash' : ''} hit ${structName} (-${Math.round(dmg * 10) / 10} HP)`
+        );
+
+        if (tile.hp <= 0) {
+            // Capture base build cost BEFORE destroyStructure() nulls the reference (KSA gilded refund).
+            const victimBaseCost = UNIT_STATS[st?.type]?.levels?.[0]?.cost || 0;
+            const victimOwner = tile.owner;
+            this.destroyStructure(tile, proj.owner);
+            this._onSU3Kill(proj, victimBaseCost, victimOwner);
+            this._onFactionKill(proj, victimBaseCost, victimOwner, tile);
+            this._trackRecentLoss(victimOwner, tile);
         }
     }
 
@@ -3168,26 +3195,34 @@ export class Game {
         }
     }
 
-    /** GBR PJHQ flagship buff — picks the closest friendly MF and tags it with the HP/output bonus. */
-    _applyFlagshipBuff(treasuryTile, ownerId, buff) {
+    // A treasury links to the nearest factory. Multiple links use the best
+    // bonus only. Recompute from the base tier instead of compounding HP.
+    _refreshFlagships() {
         this._ensureIndex();
-        let best = null,
-            bestD = Infinity;
-        for (const t of this._structureTiles) {
-            if (t.owner !== ownerId || !t.structure) continue;
-            if (t.structure.type !== 'MF') continue;
-            const d = Hex.distance(treasuryTile, t);
-            if (d < bestD) {
-                bestD = d;
-                best = t;
+        const factories = this._structureTiles.filter((t) => t.structure.type === 'MF');
+        const links = new Map();
+        for (const treasury of this._structureTiles) {
+            const buff = treasury.structure.stats.flagshipBuff;
+            if (!buff || treasury.contested) continue;
+            let nearest = null;
+            for (const mf of factories) {
+                if (mf.owner !== treasury.owner) continue;
+                if (!nearest || Hex.distance(mf, treasury) < Hex.distance(nearest, treasury)) nearest = mf;
             }
+            if (nearest && (!links.has(nearest) || links.get(nearest).hp < buff.hp)) links.set(nearest, buff);
         }
-        if (!best) return;
-        const hpAdd = Math.floor(best.maxHp * (buff.hp || 0));
-        best.maxHp += hpAdd;
-        best.hp += hpAdd;
-        best.structure._flagshipOutput = 1 + (buff.output || 0);
+        for (const mf of factories) {
+            const buff = links.get(mf);
+            const base = mf.structure.stats.hp;
+            const max = base + Math.floor(base * (buff?.hp ?? 0));
+            if (max !== mf.maxHp) {
+                mf.hp = (mf.hp * max) / mf.maxHp;
+                mf.maxHp = max;
+            }
+            mf.structure._flagshipOutput = 1 + (buff?.output ?? 0);
+        }
     }
+
     /** SUI Patrouilleboot 16: water tile must be within `maxD` hex of any owned land tile. */
     _withinFriendlyLandHexes(tile, ownerId, maxD) {
         for (const t of this.grid.tiles.values()) {
@@ -3254,16 +3289,18 @@ export class Game {
     _patriotAasBonus(tile, ownerId) {
         this._ensureIndex();
         let bestRange = 0;
-        let bestCap = 0;
+        let bestCap = 0,
+            protectedLink = false;
         for (const t of this._structureTiles) {
             if (t.owner !== ownerId || !t.structure) continue;
             const stats = t.structure.stats;
-            if (!stats?.aasAuraRange) continue;
+            if (!stats?.aasAuraRange || t.contested) continue;
             if (Hex.distance(tile, t) > stats.aasAuraRange) continue;
+            if (stats.ignoreEwOnCuedAas) protectedLink = true;
             if ((stats.aasAuraRangeBonus || 0) > bestRange) bestRange = stats.aasAuraRangeBonus;
             if ((stats.aasAuraCapBonus || 0) > bestCap) bestCap = stats.aasAuraCapBonus;
         }
-        return { rangeBonus: bestRange, capBonus: bestCap };
+        return { rangeBonus: bestRange, capBonus: bestCap, protected: protectedLink };
     }
     /** USA Stryker BCT: paint aura — friendly B in radius fire faster + harder at the painted tile.
      *  `rangeBonus` in the unit stats is the rate-of-fire bonus (interval shrinks by that fraction). */
@@ -3272,7 +3309,7 @@ export class Game {
         for (const t of this._structureTiles) {
             if (t.owner !== ownerId || !t.structure) continue;
             const stats = t.structure.stats;
-            if (!stats?.paintAura) continue;
+            if (!stats?.paintAura || t.contested) continue;
             if (Hex.distance(srcTile, t) > stats.paintAura.radius) continue;
             const painted = t.structure._paintedTile;
             if (!painted || painted.q !== targetTile.q || painted.r !== targetTile.r) continue;
@@ -3355,72 +3392,63 @@ export class Game {
     // ========================================================================
     //  BUILD / DESTROY / DEMOLISH
     // ========================================================================
-    buildStructure(tile, type, ownerId, levelIdx = 0, free = false, isStarterMf = false) {
+    // Shared by pointer preview, paid placement and scripted scenario setup.
+    buildPreview(tile, type, ownerId, levelIdx = 0, free = false) {
         const p = this.players[ownerId - 1];
-        if (!p) return false;
-        if (tile.contested) return false;
-        // Poland NSM Coastal Battery is naval but also accepts owned coastal-land placement.
-        const polCoastalNav = type === 'POL_NAV';
-        if (NAVY_BUILD_TYPES.has(type) && !this.isSeaTile(tile) && !(polCoastalNav && this.isCoastalLand?.(tile)))
-            return false;
-        if (!tile.buildable) {
-            if (!NAVY_BUILD_TYPES.has(type)) return false;
-            if (!this.canBuildNavyOn(tile, ownerId)) return false;
-        }
-        // Port: only on coastal land (buildable land with a water neighbor).
-        if (type === 'PT' && !this.isCoastalLand(tile)) return false;
-        // Switzerland Patrouilleboot 16: lake-only — must be within 4 hex of a friendly land tile.
-        if (type === 'SUI_NAV') {
-            const ok = this._withinFriendlyLandHexes(tile, ownerId, 4);
-            if (!ok) return false;
-        }
+        const stats = UNIT_STATS[type]?.levels?.[levelIdx];
+        const reject = (reason) => ({ ok: false, reason });
+        if (!p || this.ended || this.defeated.has(ownerId)) return reject('Match finished');
+        if (!tile || this.grid.getTile(tile.q, tile.r) !== tile || !stats || !Number.isInteger(levelIdx))
+            return reject('Invalid site or unit');
+        if (!free && (this.training || this.campaign) && (type === 'SU' || isFactionUnit(type)))
+            return reject('National units are available in skirmish');
+        if (!free && isFactionUnit(type) && FACTION_UNIT_STATS[type].factionCode !== getFaction(p.factionId).code)
+            return reject('This unit belongs to another nation');
+        if (tile.contested) return reject('Tile is contested');
+        if (tile.structure) return reject('That hex already has a structure');
+        if (NAVY_BUILD_TYPES.has(type)) {
+            const coastal = type === 'POL_NAV' && this.isCoastalLand(tile);
+            if (!coastal && !this.canBuildNavyOn(tile, ownerId))
+                return reject(type === 'POL_NAV' ? 'Choose owned water or coastal land' : 'Choose owned water');
+            if (type === 'SUI_NAV' && !this._withinFriendlyLandHexes(tile, ownerId, 4))
+                return reject('Choose water within four hexes of friendly land');
+        } else if (!tile.buildable) return reject('Choose a land tile');
+        if (type === 'PT' && !this.isCoastalLand(tile)) return reject('Choose coastal land next to water');
+        if (type === 'M') {
+            if (!this.isVisibleTo(tile, ownerId)) return reject('No vision here');
+            if (tile.owner != null && tile.owner !== ownerId) return reject('Choose friendly or neutral land');
+            if (p.units.M >= this.militiaCap(p)) return reject('Militia limit reached');
+        } else if (tile.owner !== ownerId) return reject('Choose your own territory');
 
+        const cost = free ? 0 : type === 'MF' ? this._mfCostWithDiscount(tile, ownerId, stats.cost) : stats.cost;
+        const rebate = type === 'MF' && !free ? this._mfRebateBonus(tile, ownerId, cost) : 0;
+        const budget = this.campaign?.objective?.budget;
+        if (!free && ownerId === 1 && budget != null && cost - rebate > budget)
+            return reject('Exceeds construction allowance');
+        const ok = free || p.gold >= cost;
+        return { ok, cost, rebate, reason: ok ? null : `Need $${cost} to build` };
+    }
+
+    buildStructure(tile, type, ownerId, levelIdx = 0, free = false, isStarter = false) {
+        const { ok, cost, rebate } = this.buildPreview(tile, type, ownerId, levelIdx, free);
+        if (!ok) return false;
+        const p = this.players[ownerId - 1];
         const def = UNIT_STATS[type];
-        const stats = Array.isArray(def?.levels) ? def.levels[levelIdx] : def;
-        if (!stats) return false;
-        if (tile.structure) return false;
-
-        const isOwn = tile.owner === ownerId;
-        const isNeutral = tile.owner == null;
-
-        if (type === 'M') {
-            if (!this.isVisibleTo(tile, ownerId)) return false;
-            if (!isOwn && !isNeutral) return false;
-        } else {
-            if (!isOwn) return false;
-        }
-        // CHN Five-Year Plan Combine: discount on MF build cost within range.
-        let effectiveCost = stats.cost;
-        if (type === 'MF') effectiveCost = this._mfCostWithDiscount(tile, ownerId, effectiveCost);
-        if (!free && p.gold < effectiveCost) return false;
-        if (type === 'M') {
-            const cap = this.militiaCap(p);
-            if (p.units.M >= cap) return false;
-        }
-
-        if (!free) {
-            p.gold -= effectiveCost;
-            p.stats.goldSpent += effectiveCost;
-            // China Five-Year Plan rebate: pay back 15% over time.
-            if (type === 'MF') {
-                const rebate = this._mfRebateBonus(tile, ownerId, effectiveCost);
-                if (rebate > 0) {
-                    p.gold += rebate;
-                    p.stats.goldEarned += rebate;
-                }
-            }
-        }
+        const stats = def.levels[levelIdx];
+        if (!free && ownerId === 1 && this.campaign?.objective?.budget != null)
+            this.campaign.objective.budget -= cost - rebate;
+        p.gold += rebate - cost;
+        p.stats.goldSpent += cost;
+        p.stats.goldEarned += rebate;
         // AAS starts with 0 charge — it needs BUILD_COOLDOWNS.AAS ms before its first recharge.
         tile.structure = { type, level: levelIdx, stats, charge: 0, target: null, lastFiredAt: 0 };
+        tile.structure.paidGold = Math.max(0, cost - rebate - (stats.goldLumpOnBuild || 0));
         // Iran Sanctions Bazaar — pre-stocked gold lump on build.
         if (stats.goldLumpOnBuild) {
             p.gold += stats.goldLumpOnBuild;
             p.stats.goldEarned += stats.goldLumpOnBuild;
         }
-        // GBR Royal Treasury & PJHQ: pick the closest friendly MF as flagship and apply HP+output buff.
-        if (stats.flagshipBuff) {
-            this._applyFlagshipBuff(tile, ownerId, stats.flagshipBuff);
-        }
+        if (stats.flagshipBuff) this._hasFlagships = true;
         // Pre-stocked silos (Iran Fateh) start fully loaded with their internal magazine.
         if (stats.preStock != null) {
             tile.structure._preStockUsed = 0;
@@ -3484,7 +3512,7 @@ export class Game {
             tile.buildCooldownUntil = 0;
         }
 
-        if (type === 'MF' && isStarterMf) {
+        if (type === 'MF' && isStarter) {
             tile.lastAction = this.gameTime - structInterval - 1;
             tile.buildCooldownStart = 0;
             tile.buildCooldownUntil = 0;
@@ -3499,11 +3527,33 @@ export class Game {
 
         if (type === 'M') p.units.M++;
 
+        if (
+            !free &&
+            !this.training &&
+            !this.campaign &&
+            !p.grantPaid &&
+            p.factionId === 0 &&
+            p.leaderIdx === 0 &&
+            (type === 'TH' || type === 'MF')
+        ) {
+            // Infrastructure Bill counts new paid construction in the starting district only.
+            const home = this.grid.starts[ownerId - 1];
+            if (Hex.distance(home, tile) <= UNIT_STATS.G.levels[GAME_CONFIG.STARTER_GOV_LEVEL].radius) {
+                p.projects ??= {};
+                p.projects[type] = true;
+                if (p.projects.TH && p.projects.MF) {
+                    p.grantPaid = true;
+                    p.gold += 80;
+                    p.stats.goldEarned += 80;
+                    this.logEvent(ownerId, null, 'grant', 'Infrastructure Bill · +$80');
+                }
+            }
+        }
         p.stats.structuresBuilt++;
         const buildLabel = type === 'SU' ? tile.structure.displayName || def.name : def.name;
         this.logEvent(ownerId, null, 'build', `Built ${buildLabel}`);
         this._markStructuresDirty();
-        this.updateBorders();
+        if (!isStarter) this.updateBorders();
         return true;
     }
 
@@ -3520,13 +3570,20 @@ export class Game {
             if (stats?.deathInterceptors && tile.owner) {
                 this._firePilicaDeathBurst(tile, tile.owner, stats.deathInterceptors);
             }
-            // SUI Alpine Vault: stored gold is lost on death (if non-demolish).
-            if (!isDemolish && stats?.vaultCap && tile.structure._vaultStored) {
-                const lost = tile.structure._vaultStored | 0;
-                if (p) {
-                    p.gold = Math.max(0, (p.gold || 0) - lost);
+            // These coins were never in the wallet. Voluntary demolition
+            // releases them. Destruction forfeits only the held balance.
+            if (stats?.vaultCap && tile.structure._vaultStored && p) {
+                const held = tile.structure._vaultStored;
+                if (isDemolish) {
+                    p.gold += held;
+                    p.stats.goldEarned += held;
                 }
-                this.logEvent(tile.owner, attackerId, 'vault', `Vault destroyed — lost $${lost}`);
+                this.logEvent(
+                    tile.owner,
+                    attackerId,
+                    'vault',
+                    isDemolish ? 'Vault paid out $' + Math.floor(held) : 'Vault lost $' + Math.floor(held)
+                );
             }
 
             if (p && !isDemolish) p.stats.structuresLost++;
@@ -3552,21 +3609,20 @@ export class Game {
         this.updateBorders();
     }
 
-    demolishStructure(tile, ownerId) {
-        if (!tile.structure || tile.owner !== ownerId) return false;
-        const type = tile.structure.type;
-        const def = UNIT_STATS[type];
-        if (!def) return false;
+    demolitionRefund(tile) {
+        return Math.floor((tile.structure?.paidGold ?? 0) * GAME_CONFIG.DEMOLISH_REFUND_MULT);
+    }
 
-        let totalCost = def.levels[0]?.cost || 0;
-        for (let i = 1; i <= tile.structure.level; i++) {
-            totalCost += Math.floor((def.levels[i]?.cost || 0) * GAME_CONFIG.UPGRADE_COST_MULT);
-        }
-        const refund = Math.floor(totalCost * GAME_CONFIG.DEMOLISH_REFUND_MULT);
+    demolishStructure(tile, ownerId) {
+        if (this.ended || !tile?.structure || tile.owner !== ownerId) return false;
+        const def = UNIT_STATS[tile.structure.type];
+        if (!def) return false;
+        const refund = this.demolitionRefund(tile);
         const p = this.players[ownerId - 1];
         if (p) {
             p.gold += refund;
             p.stats.goldEarned += refund;
+            if (ownerId === 1 && this.campaign?.objective?.budget != null) this.campaign.objective.budget += refund;
         }
 
         this.logEvent(ownerId, null, 'demolish', `Demolished ${def.name} (+$${refund})`);
@@ -3575,7 +3631,7 @@ export class Game {
     }
 
     upgradeStructure(tile) {
-        if (!tile.structure) return false;
+        if (this.ended || !tile?.structure) return false;
         const type = tile.structure.type;
         const def = UNIT_STATS[type];
         const nextLevel = def?.levels?.[tile.structure.level + 1];
@@ -3585,6 +3641,11 @@ export class Game {
         const p = this.players[tile.owner - 1];
         if (!p || p.gold < upgradeCost) return false;
 
+        const objective = this.campaign?.objective;
+        if (tile.owner === 1 && objective?.budget != null) {
+            if (objective.budget < upgradeCost) return false;
+            objective.budget -= upgradeCost;
+        }
         p.gold -= upgradeCost;
         p.stats.goldSpent += upgradeCost;
 
@@ -3594,6 +3655,10 @@ export class Game {
 
         tile.structure.level++;
         tile.structure.stats = { ...nextLevel };
+        if (nextLevel.lifetimeShots != null) {
+            const used = prevLevelStats.lifetimeShots - tile.structure.charge;
+            tile.structure.charge = Math.max(0, nextLevel.lifetimeShots - used);
+        }
 
         const newMaxHp = nextLevel.hp || prevMaxHp;
         tile.maxHp = newMaxHp;
@@ -3603,6 +3668,8 @@ export class Game {
         // IRN Sanctions Bazaar — pay the delta lump when upgrading (L1→L2 250→450, L2→L3 450→700).
         const prevLump = prevLevelStats?.goldLumpOnBuild || 0;
         const nextLump = nextLevel.goldLumpOnBuild || 0;
+        tile.structure.paidGold =
+            (tile.structure.paidGold ?? 0) + Math.max(0, upgradeCost - Math.max(0, nextLump - prevLump));
         if (nextLump > prevLump) {
             const delta = nextLump - prevLump;
             p.gold += delta;
@@ -3659,7 +3726,7 @@ export class Game {
         if (!tile?.structure || !ATTACK_TYPES.has(tile.structure.type)) return false;
         const stats = tile.structure.stats;
         if (!stats.damage || !stats.range) return false;
-        if (targetTile && this.areAllied(tile.owner, targetTile.owner)) return false;
+        if (this.ended || (targetTile && !this.canTarget(tile, targetTile, stats.range))) return false;
         tile.structure.target = targetTile ? { q: targetTile.q, r: targetTile.r } : null;
         return true;
     }
@@ -3686,40 +3753,44 @@ export class Game {
             });
         }
 
-        for (const tile of this.grid.tiles.values()) {
-            if (tile.structure) {
-                // Structures can sit on contested tiles — evaluate them too
+        // Reuse a dense score buffer. Visit each source's disk only once.
+        const stride = this.players.length + 1,
+            length = stride * this.grid.tiles.size;
+        if (this._influence?.length !== length) {
+            this._influence = new Float64Array(length);
+            let index = 0;
+            for (const tile of this.grid.tiles.values()) tile._offset = index++ * stride;
+        }
+        this._disks ??= new WeakMap();
+        const scores = this._influence;
+        scores.fill(0);
+        for (const src of sources) {
+            let disk = this._disks.get(src.tile);
+            if (disk?.radius !== src.radius) {
+                disk = { radius: src.radius, tiles: this.grid.getTilesInRadius(src.tile, src.radius) };
+                this._disks.set(src.tile, disk);
             }
-
+            for (const tile of disk.tiles) {
+                if (src.seaOnly && tile.buildable) continue;
+                scores[tile._offset + src.owner] +=
+                    src.influence * (1 - Hex.distance(tile, src.tile) / (src.radius + 1));
+            }
+        }
+        for (const tile of this.grid.tiles.values()) {
             let best = null,
                 bestScore = 0,
                 secondScore = 0;
-            const scoresByPlayer = {};
-            const tileIsWater = !tile.buildable;
-            for (const src of sources) {
-                if (src.seaOnly && !tileIsWater) continue;
-                const d = Hex.distance(tile, src.tile);
-                if (d > src.radius) continue;
-                const falloff = Math.max(0, 1 - d / (src.radius + 1));
-                if (falloff <= 0) continue;
-                scoresByPlayer[src.owner] = (scoresByPlayer[src.owner] || 0) + src.influence * falloff;
-            }
-
-            const entries = Object.entries(scoresByPlayer);
-            for (const [pidStr, score] of entries) {
-                const pid = +pidStr;
+            for (let pid = 1; pid < stride; pid++) {
+                const score = scores[tile._offset + pid];
                 if (score > bestScore) {
                     secondScore = bestScore;
-                    best = pid;
                     bestScore = score;
-                } else if (score > secondScore) {
-                    secondScore = score;
-                }
+                    best = pid;
+                } else if (score > secondScore) secondScore = score;
             }
-
-            const epsilon = GAME_CONFIG.CONTESTED_EPSILON;
-            const isTied = entries.length >= 2 && bestScore > 0 && (bestScore - secondScore) / bestScore < epsilon;
-
+            const isTied = secondScore > 0 && (bestScore - secondScore) / bestScore < GAME_CONFIG.CONTESTED_EPSILON;
+            // A structure can retain its owner after territorial control has changed.
+            if (this.campaign?.objective) tile.influenceOwner = bestScore > 0 && !isTied ? best : null;
             if (bestScore <= 0) {
                 tile.owner = tile.structure ? tile.owner : null;
                 tile.contested = false;
@@ -3734,6 +3805,9 @@ export class Game {
             }
         }
 
+        this._refreshLinks();
+        this.campaign?.objective?.onBorders();
+        if (this._hasFlagships) this._refreshFlagships();
         const bt = this.campaign?.buildTutorial;
         if (bt?.active && Array.isArray(bt.seedHexes)) {
             for (const s of bt.seedHexes) {
@@ -3750,9 +3824,16 @@ export class Game {
     //  VICTORY
     // ========================================================================
     checkVictory() {
+        if (this.winner != null || this.draw) return;
         const mode = this.victoryConfig.mode;
         this._ensureIndex();
 
+        if (this.campaign?.objective) {
+            const result = this.campaign.objective.outcome();
+            if (result === 'win') this.winner = this.humanId;
+            else if (result === 'loss') this.defeated.add(this.humanId);
+            return;
+        }
         // Campaign safety: while a build-tutorial is active the human is mid-setup, possibly
         // between a forced teardown and the rebuild click. Don't let any victory condition fire
         // during that window — it can hand the enemy an instant regime-change win.
@@ -3761,10 +3842,18 @@ export class Game {
         for (const p of this.players) {
             if (this.defeated.has(p.id)) continue;
             const hasGov = (this._govCount[p.id - 1] || 0) > 0;
-            if (!hasGov && p.tileCount === 0) this.defeated.add(p.id);
+            if (
+                !hasGov &&
+                (p.tileCount === 0 || mode === 'regime_change' || (mode === 'last_stand' && p.id === this.humanId))
+            )
+                this.defeated.add(p.id);
         }
 
         const alive = this.players.filter((p) => !this.defeated.has(p.id));
+        if (alive.length === 0) {
+            this.draw = true;
+            return;
+        }
         if (alive.length === 1) {
             this.winner = alive[0].id;
             return;
@@ -3776,44 +3865,18 @@ export class Game {
             return;
         }
 
-        if (mode === 'conquest') {
+        // A sole surviving Government already wins via elimination above.
+        if (mode === 'domination' || mode === 'blitz') {
+            const needed =
+                mode === 'domination'
+                    ? (this.victoryConfig.param || 0.6) * this._landTileCountForVictory()
+                    : this.victoryConfig.param || 25;
+            const qualified = alive.filter(
+                (p) => (mode === 'domination' ? p.landCount : p.stats.structuresDestroyed) >= needed
+            );
+            if (qualified.length > 1) this.draw = true;
+            else if (qualified.length === 1) this.winner = qualified[0].id;
             return;
-        }
-
-        if (mode === 'domination') {
-            const pct = this.victoryConfig.param || 0.6;
-            const landCount = this._landTileCountForVictory();
-            for (const p of this.players) {
-                if (this.defeated.has(p.id)) continue;
-                if (p.tileCount / landCount >= pct) {
-                    this.winner = p.id;
-                    return;
-                }
-            }
-        }
-
-        if (mode === 'regime_change') {
-            for (const p of this.players) {
-                if (this.defeated.has(p.id)) continue;
-                const allRivalsNoGov = this.players
-                    .filter((r) => r.id !== p.id && !this.defeated.has(r.id))
-                    .every((r) => (this._govCount[r.id - 1] || 0) === 0);
-                if (allRivalsNoGov) {
-                    this.winner = p.id;
-                    return;
-                }
-            }
-        }
-
-        if (mode === 'blitz') {
-            const threshold = this.victoryConfig.param || 25;
-            for (const p of this.players) {
-                if (this.defeated.has(p.id)) continue;
-                if (p.stats.structuresDestroyed >= threshold) {
-                    this.winner = p.id;
-                    return;
-                }
-            }
         }
 
         if (mode === 'last_stand') {

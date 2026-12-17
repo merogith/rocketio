@@ -500,11 +500,10 @@
                     const tickStep = 16.67; // ~60fps simulation
                     let simTime = 0;
 
-                    while (!game.winner && simTime < maxGameTime) {
+                    while (!game.ended && simTime < maxGameTime) {
                         game._lastRealTime = simTime;
                         simTime += tickStep;
-                        game.update(simTime);
-                        updateAI(game, simTime);
+                        game.update(simTime, updateAI);
 
                         // Yield to browser every 500 sim-ticks to prevent freeze
                         if (simTime % 8335 < tickStep) {

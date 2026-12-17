@@ -1,3 +1,14 @@
+@import '@fontsource/orbitron/latin-400.css';
+@import '@fontsource/orbitron/latin-700.css';
+@import '@fontsource/orbitron/latin-900.css';
+@import '@fontsource/rajdhani/latin-400.css';
+@import '@fontsource/rajdhani/latin-500.css';
+@import '@fontsource/rajdhani/latin-600.css';
+@import '@fontsource/rajdhani/latin-700.css';
+@import '@fontsource/jetbrains-mono/latin-400.css';
+@import '@fontsource/jetbrains-mono/latin-500.css';
+@import '@fontsource/jetbrains-mono/latin-700.css';
+
 :root {
     --bg-dark: #05070c;
     --glass-bg: rgba(12, 16, 24, 0.78);
@@ -267,20 +278,26 @@ body {
     font-weight: 800;
 }
 .faction-brief .fb-sub {
-    font-size: 0.78rem;
-    color: rgba(180, 220, 255, 0.85);
+    font-size: 0.87rem;
+    color: #eef7ff;
+    text-shadow: 0 1px 3px #001324;
     margin-top: 4px;
 }
 .faction-brief .fb-body {
     display: grid;
-    grid-template-columns: 1fr 1fr 1.1fr;
-    gap: 10px;
-    margin-bottom: 10px;
+    gap: 12px;
+    margin-bottom: 12px;
 }
-@media (max-width: 700px) {
-    .faction-brief .fb-body {
-        grid-template-columns: 1fr;
-    }
+.faction-brief .fb-col:first-child .fb-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    list-style: none;
+    padding: 0;
+}
+.faction-brief .fb-col:not(:first-child) {
+    padding-top: 10px;
+    border-top: 1px solid rgba(180, 214, 240, 0.13);
 }
 .faction-brief .fb-h4 {
     margin: 0 0 6px;
@@ -295,19 +312,16 @@ body {
 .faction-brief .fb-list {
     margin: 0;
     padding-left: 1.1em;
-    font-size: 0.78rem;
-    line-height: 1.4;
-    color: rgba(220, 235, 255, 0.9);
-}
-.faction-brief .fb-list li {
-    margin: 0.2em 0;
+    font-size: 0.88rem;
+    line-height: 1.38;
+    color: #a4eaff;
 }
 .faction-brief .fb-para,
 .faction-brief .fb-lore {
-    font-size: 0.78rem;
-    line-height: 1.45;
-    color: rgba(210, 230, 255, 0.92);
-    margin: 0 0 6px;
+    font-size: 0.91rem;
+    line-height: 1.38;
+    color: #deedff;
+    margin: 0 0 4px;
     white-space: pre-line;
 }
 .faction-brief .fb-leader-card {
@@ -347,6 +361,12 @@ body {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
+}
+#map-style-row .option-btn,
+#victory-mode-row .option-btn,
+#difficulty-row .option-btn {
+    flex: 1 1 110px;
+    overflow-wrap: anywhere;
 }
 .option-btn {
     flex: 1;
@@ -1394,7 +1414,7 @@ h3 {
 /* BUILD MODE BANNER */
 #build-mode-banner {
     position: absolute;
-    top: 80px;
+    top: 108px;
     left: 50%;
     transform: translateX(-50%);
     padding: 8px 18px;
@@ -1416,7 +1436,7 @@ h3 {
 #help-toggle {
     position: absolute;
     bottom: 24px;
-    left: 316px;
+    left: 528px;
     width: 30px;
     height: 30px;
     padding: 0;
@@ -1446,7 +1466,7 @@ h3 {
 #instructions {
     position: absolute;
     bottom: 64px;
-    left: 316px;
+    left: 528px;
     padding: 12px 16px;
     text-align: left;
     font-size: 0.72rem;
@@ -1755,7 +1775,7 @@ h3 {
 #combat-log {
     position: absolute;
     bottom: 20px;
-    left: 20px;
+    left: 235px;
     width: 280px;
     padding: 8px;
     max-height: 250px;
@@ -2391,6 +2411,7 @@ h3 {
     inset: 0;
 }
 .campaign-briefing-box {
+    padding: 22px 24px;
     position: relative;
     z-index: 1;
     max-width: 520px;
@@ -2405,7 +2426,7 @@ h3 {
     letter-spacing: 2px;
 }
 .campaign-briefing-body {
-    font-size: 0.95rem;
+    font-size: 1.04rem;
     line-height: 1.5;
     color: #d0d8e2;
 }
@@ -2419,8 +2440,8 @@ h3 {
 
 .campaign-quest {
     position: fixed;
-    top: 100px;
-    left: 12px;
+    top: 116px;
+    left: 235px;
     z-index: 40;
     max-width: 280px;
     width: min(90vw, 300px);
@@ -2429,6 +2450,9 @@ h3 {
     border: 1px solid rgba(0, 229, 255, 0.2);
     background: rgba(10, 15, 25, 0.9);
     border-radius: 8px;
+}
+#app:has(.campaign-quest:not(.hidden)) #build-mode-banner {
+    display: none;
 }
 .cq-label {
     font-family: var(--font-mono);
@@ -2445,8 +2469,8 @@ h3 {
     color: #fff;
 }
 .cq-hint {
-    color: var(--text-dim);
-    font-size: 0.75rem;
+    color: #c2d7e8;
+    font-size: 0.85rem;
     margin-top: 8px;
 }
 .cq-hint.hidden {
@@ -2670,8 +2694,12 @@ h3 {
     }
 }
 @media (prefers-reduced-motion: reduce) {
-    #loading-overlay .loading-spinner {
-        animation-duration: 2.4s;
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
     }
 }
 
@@ -2727,4 +2755,145 @@ h3 {
         line-height: 1.5;
         color: var(--text-dim);
     }
+}
+
+#offline-status {
+    color: var(--accent-blue);
+    font: 500 0.8rem var(--font-mono);
+    margin-top: 10px;
+}
+#storage-warning {
+    position: fixed;
+    bottom: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 99999;
+    background: var(--bg-dark);
+    border: 1px solid var(--accent-gold);
+    color: var(--accent-gold);
+    padding: 6px 12px;
+    pointer-events: none;
+    font: 600 1rem var(--font-ui);
+}
+#duel,
+#duel-panel,
+#duel-board {
+    position: fixed;
+    inset: 0;
+    background: #060e19;
+}
+#duel {
+    z-index: 2000;
+}
+#duel-panel {
+    display: grid;
+    place-items: center;
+    background: rgba(3, 10, 19, 0.78);
+}
+#duel-panel .menu-card {
+    max-width: 500px;
+    text-align: center;
+    font-size: 1.15rem;
+}
+#invite-label {
+    font: 700 1.25rem var(--font-mono);
+    color: var(--accent-blue);
+    user-select: text;
+    letter-spacing: 2px;
+}
+#room-setup {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+}
+#room-setup p {
+    grid-column: span 2;
+}
+#room-setup select,
+#room-setup input {
+    min-width: 0;
+    color: white;
+    background: #0a1a2c;
+    border: 1px solid #225679;
+    padding: 10px;
+}
+#duel-error {
+    color: #ffcb83;
+}
+#duel-hud header,
+#duel-hud footer,
+#duel-cards {
+    position: fixed;
+    padding: 12px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+#duel-hud header,
+#duel-hud footer {
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    background: #061322eb;
+}
+#duel-hud header {
+    top: 12px;
+}
+#duel-hud footer {
+    bottom: 12px;
+    flex-direction: column;
+}
+#duel-feedback {
+    color: var(--accent-gold);
+}
+#duel-cards {
+    top: 80px;
+    bottom: 15px;
+    left: 15px;
+    flex-direction: column;
+    overflow: auto;
+    width: 220px;
+}
+#duel-cards button {
+    width: 100%;
+    white-space: normal;
+    flex: none;
+    text-align: left;
+}
+#duel button:disabled {
+    opacity: 0.55;
+}
+.campaign-quest button {
+    pointer-events: auto;
+    margin: 5px 3px 0 0;
+}
+.campaign-quest [hidden] {
+    display: none;
+}
+@media (max-width: 860px) {
+    .campaign-quest {
+        left: 8px;
+        top: 98px;
+        max-width: 230px;
+    }
+}
+.radio-credit {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    font:
+        700 16px Rajdhani,
+        sans-serif;
+    margin-bottom: 12px;
+}
+.radio-credit small {
+    display: block;
+    color: #abc3dc;
+    font:
+        11px 'JetBrains Mono',
+        monospace;
+    letter-spacing: 1px;
+}
+.read-radio {
+    margin-bottom: 10px;
 }

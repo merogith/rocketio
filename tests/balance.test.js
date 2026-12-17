@@ -9,13 +9,13 @@ function allUnitDefs() {
         const levels = Array.isArray(def) ? def : def.levels;
         if (Array.isArray(levels)) defs.push({ key, levels });
     }
-    for (const [key, def] of Object.entries(FACTION_UNIT_STATS)) {
-        if (Array.isArray(def.levels)) defs.push({ key, levels: def.levels });
-    }
     return defs;
 }
 
 describe('unit data integrity', () => {
+    it('registers every national definition in the shared catalog', () => {
+        for (const [id, def] of Object.entries(FACTION_UNIT_STATS)) expect(UNIT_STATS[id]).toBe(def);
+    });
     it('every level has a positive cost and hp with no NaN stats', () => {
         for (const { key, levels } of allUnitDefs()) {
             for (const lv of levels) {

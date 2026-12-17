@@ -1,3 +1,4 @@
+import { readLocal, writeLocal } from '../core/storage.js';
 // ============================================================================
 //  Same-PC campaign progress (localStorage)
 // ============================================================================
@@ -5,7 +6,7 @@
 import { CAMPAIGN_MISSIONS } from './campaignData.js';
 
 const STORAGE_KEY = 'rocketio_campaign_v1';
-const MAX_ID = 10;
+const MAX_ID = Math.max(...CAMPAIGN_MISSIONS.map((m) => m.id));
 
 /**
  * @returns {{ v: number, beaten: boolean[] }}
@@ -20,7 +21,7 @@ function defaultState() {
  */
 export function loadCampaignProgress() {
     try {
-        const raw = localStorage.getItem(STORAGE_KEY);
+        const raw = readLocal(STORAGE_KEY);
         if (!raw) return defaultState();
         const o = JSON.parse(raw);
         if (!o || o.v !== 1 || !Array.isArray(o.beaten)) return defaultState();
@@ -35,11 +36,7 @@ export function loadCampaignProgress() {
 }
 
 function saveCampaignProgress(state) {
-    try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-        /* private mode / quota */
-    }
+    writeLocal(STORAGE_KEY, JSON.stringify(state));
 }
 
 /**
@@ -58,7 +55,7 @@ export function getClearedPrefixLength(beaten) {
  * May start mission m: next in line, or any already cleared (replay).
  */
 export function canStartMission(m, beaten) {
-    if (m < 1 || m > MAX_ID) return false;
+    if (!CAMPAIGN_MISSIONS.some((mission) => mission.id === m && mission.implemented)) return false;
     const prefix = getClearedPrefixLength(beaten);
     if (m <= prefix + 1) return true;
     if (beaten[m]) return true;
@@ -79,12 +76,31 @@ export function markMissionBeaten(missionId) {
     return state;
 }
 
+// Portable unlocks contain no player identity, browser settings, or room data.
+// Device-specific mid-chapter checkpoints stay on that device.
+export function exportProgress() {
+    return JSON.stringify({ game: 'RocketIO', campaign: 'sentinel', ...loadCampaignProgress() });
+}
+export function mergeProgress(text) {
+    const data = JSON.parse(text);
+    if (
+        data?.game !== 'RocketIO' ||
+        data.campaign !== 'sentinel' ||
+        data.v !== 1 ||
+        !Array.isArray(data.beaten) ||
+        data.beaten.length > MAX_ID + 1 ||
+        !data.beaten.length ||
+        data.beaten.some((v) => typeof v !== 'boolean')
+    )
+        throw new Error('Unrecognized progress');
+    const local = loadCampaignProgress();
+    for (let i = 1; i <= MAX_ID; i++) local.beaten[i] ||= data.beaten[i] === true;
+    saveCampaignProgress(local);
+    return getClearedPrefixLength(local.beaten);
+}
+
 export function clearCampaignProgress() {
-    try {
-        localStorage.removeItem(STORAGE_KEY);
-    } catch {
-        /* */
-    }
+    writeLocal(STORAGE_KEY, null);
 }
 
 export function getAllMissionMetas() {

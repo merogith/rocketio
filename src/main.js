@@ -13,6 +13,7 @@
 import { Hex, HexGrid, Camera } from './core/hexGrid.js';
 import { getRealWorldMap, parseTemplate } from './data/realWorldMaps.js';
 import { Game } from './core/game.js';
+import { beginRecording, exportRecording, issue } from './core/commands.js';
 import { Renderer } from './render/renderer.js';
 import {
     UNIT_STATS,
@@ -26,19 +27,26 @@ import {
 import { getFactionSignatureL3, getSpecialUnitName, getSpecialUnitIcon } from './data/factions.js';
 import { FACTION_UNITS_BY_CODE, FACTION_UNIT_STATS } from './data/factionUnits.js';
 import { TUTORIAL_PAGES } from './ui/tutorial.js';
-import { getMissionById, CAMPAIGN_MISSIONS } from './data/campaignData.js';
-import { loadCampaignProgress, canStartMission, markMissionBeaten } from './data/campaignProgress.js';
+import { capture, saveCheckpoint, readCheckpoint, clearCheckpoint, restore } from './data/checkpoint.js';
+import { getMissionById, CAMPAIGN_MISSIONS, getTrainingOutcome } from './data/campaignData.js';
+import {
+    exportProgress,
+    mergeProgress,
+    loadCampaignProgress,
+    canStartMission,
+    markMissionBeaten,
+} from './data/campaignProgress.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
+import { OPENINGS } from './data/openings.js';
+import { initDuel } from './ui/duel.js';
+import { registerOffline } from './ui/offline.js';
 import { Input } from './ui/input.js';
-import { updateAI } from './ai/ai.js';
+import { formatInstructions, keyLabel } from './ui/instructions.js';
+import { updateAI, computeSharedAssessment } from './ai/ai.js';
+import { offerReading, stopReading, radioHeader } from './ui/radio.js';
 import { SFX } from './render/sfx.js';
 import { FACTIONS, getFaction, describeModsList, getPlayerMods } from './data/factions.js';
-import {
-    FACTION_BANNERS,
-    PLACEHOLDER_LEADER_PORTRAIT,
-    getSpecialUnitBlurb,
-    getLeaderPerkText,
-} from './ui/factionsDisplay.js';
+import { FACTION_BANNERS, leaderInsignia, getSpecialUnitBlurb, getLeaderPerkText } from './ui/factionsDisplay.js';
 // Side-effect import: wires up draggable/collapsible HUD panels once #app is shown.
 import './ui/uiPanels.js';
 
@@ -130,7 +138,7 @@ let didDrag = false;
 let lastMousePos = { x: 0, y: 0 };
 let isRightClickDragging = false;
 let gameMenuOpen = false;
-let lastLogLength = 0;
+let lastLogEntry = null;
 let dragPaintedHexes = new Set();
 let dragPaintWarned = false;
 let multiSelected = [];
@@ -140,11 +148,12 @@ let prevSpeedBeforePause = 1;
 /** @type {{ missionId: number } | null} */
 let activeCampaign = null;
 let endReturnTarget = 'home';
+let trainingOutcome = null;
 
 function campaignLineToHtml(line) {
     if (!line) return '';
     const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    return esc(line).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    return esc(formatInstructions(line, Input.getKeybinds())).replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
 }
 
 function showCampaignQuestPanel(m) {
@@ -168,9 +177,48 @@ function hideCampaignQuestPanel() {
     campaignQuestEl?.classList.add('hidden');
 }
 
+function syncStoryControls(c) {
+    const undo = document.getElementById('story-undo');
+    const choices = document.getElementById('story-choices');
+    undo.hidden = c.missionId !== 8;
+    undo.disabled = !c.orders?.length;
+    choices.hidden = c.objective?.phase !== 'petition';
+    document.getElementById('story-accord').disabled = !c.objective?.canAccord;
+    if (choices.hidden) document.getElementById('story-confirm').hidden = true;
+}
+document.getElementById('story-undo').onclick = () => {
+    if (game?.campaign?.missionId !== 8 || game.ended) return;
+    const s = capture(game, true);
+    if (s) startCampaignMission(8, s);
+};
+for (const choice of ['mandate', 'accord']) {
+    document.getElementById('story-' + choice).onclick = () => {
+        const confirm = document.getElementById('story-confirm');
+        confirm.hidden = false;
+        confirm.textContent = choice === 'mandate' ? 'Confirm 55% land' : 'Confirm three relays';
+        confirm.onclick = () => {
+            if (issue(game, 'petition', null, choice)) syncCampaignBuildQuestPanel();
+            else showNoti('That petition is unavailable.', 'error');
+        };
+    };
+}
+
 function syncCampaignBuildQuestPanel() {
     if (!game?.campaign || !campaignQuestPrimary) return;
     const c = game.campaign;
+    syncStoryControls(c);
+    if (c.objective) {
+        if (c.lastPhase && c.lastPhase !== c.objective.phase) SFX.cue('phase');
+        if (!c.lastReset && c.objective.reset) SFX.cue('loss');
+        c.lastReset = c.objective.reset;
+        c.lastPhase = c.objective.phase;
+        const progress = c.objective.progress();
+        campaignQuestPrimary.innerHTML = campaignLineToHtml(`**${progress}**`);
+        campaignQuestHint.innerHTML = campaignLineToHtml(
+            [c.objective.reset, c.objective.warning, c.mission.objectiveHint].filter(Boolean).join(' · ')
+        );
+        return;
+    }
     const bt = c.buildTutorial;
     if (bt?.active) {
         const st = bt.steps[bt.step];
@@ -192,6 +240,26 @@ function syncCampaignBuildQuestPanel() {
     }
 }
 
+function syncBuildKeyLabels() {
+    const bindings = Input.getKeybinds();
+    document.querySelectorAll('[data-key-action]').forEach((el) => {
+        el.textContent = keyLabel(el.dataset.keyAction, bindings);
+    });
+    document.querySelectorAll('[data-key-actions]').forEach((el) => {
+        el.textContent = el.dataset.keyActions
+            .split(' ')
+            .map((action) => keyLabel(action, bindings))
+            .join(' / ');
+    });
+    buildBtns.forEach((btn) => {
+        const action = `build_${btn.dataset.type}`;
+        if (!(action in bindings)) return;
+        const tag = btn.querySelector('.shortcut-tag');
+        if (tag) tag.textContent = bindings[action] ? keyLabel(action, bindings) : '·';
+        btn.title = btn.title.replace(/^\[[^\]]*\]/, `[${keyLabel(action, bindings)}]`);
+    });
+}
+
 function updateSignatureBuildButton(factionId) {
     const btn = document.querySelector('.build-btn[data-type="SU"]');
     if (!btn) return;
@@ -202,7 +270,7 @@ function updateSignatureBuildButton(factionId) {
     const nameEl = btn.querySelector('.name');
     if (iconEl) iconEl.textContent = icon;
     if (nameEl) nameEl.textContent = sn;
-    btn.title = `[F10] ${sn} — faction signature. L3 “${sig.label}”: ${sig.desc}`;
+    btn.title = `[${keyLabel('build_SU', Input.getKeybinds())}] ${sn} — faction signature. L3 “${sig.label}”: ${sig.desc}`;
 }
 
 /**
@@ -236,7 +304,12 @@ function m1AutoselectBuild() {
     const st = game?.campaign?.buildTutorial?.steps[game.campaign?.buildTutorial?.step];
     if (!st) return;
     const btn = document.querySelector(`.build-btn[data-type="${st.type}"]`);
-    if (btn) btn.click();
+    if (btn && selectedBuildType !== st.type) btn.click();
+    btn?.scrollIntoView({ block: 'nearest' });
+    // Keep the next teaching target in view even on maps with distant capitals.
+    const pos = grid.hexToPixel(st.q, st.r);
+    camera.x = -pos.x;
+    camera.y = -pos.y;
 }
 
 function updateM1BuildButtonLock() {
@@ -260,7 +333,10 @@ function showCampaignBriefingInGame(m) {
             .map((p) => `<p class="cb-line">${campaignLineToHtml(p)}</p>`)
             .join('');
     }
+    document.getElementById('radio-credit').innerHTML = radioHeader(m.id);
     campaignBriefingOverlay.classList.remove('hidden');
+    offerReading(document.getElementById('read-briefing'), campaignBriefingBody);
+    SFX.cue([3, 9].includes(m.id) ? 'ferry' : 'call');
     if (game) {
         game.paused = true;
         pauseOverlay?.classList.remove('hidden');
@@ -268,6 +344,7 @@ function showCampaignBriefingInGame(m) {
 }
 
 function closeCampaignBriefingInGame() {
+    stopReading();
     campaignBriefingOverlay?.classList.add('hidden');
     if (game) {
         game.paused = false;
@@ -288,7 +365,7 @@ function closeCampaignScreen() {
     campaignScreenEl?.classList.add('hidden');
 }
 
-function startCampaignMission(missionId) {
+function startCampaignMission(missionId, checkpoint = null) {
     const m = getMissionById(missionId);
     if (!m || !m.implemented) {
         showNoti('That operation is not available yet.', 'info');
@@ -303,6 +380,7 @@ function startCampaignMission(missionId) {
     const playerName = ((nameInput?.value || '').trim() || 'ECLIPSE').toUpperCase();
     if (nameInput) nameInput.value = playerName;
 
+    stopReading();
     activeCampaign = { missionId: m.id };
     endReturnTarget = 'campaign';
     endShown = false;
@@ -324,6 +402,21 @@ function startCampaignMission(missionId) {
     showLoadingThen(() => {
         initWorld(m.mapSize, m.mapStyle, m.playerCount, playerName, victoryConfig, m.difficulty, { missionId: m.id });
 
+        if (checkpoint) {
+            let ok = false;
+            try {
+                ok = restore(game, checkpoint);
+            } catch {
+                /* Incompatible with current rules. */
+            }
+            if (!ok) {
+                clearCheckpoint(m.id);
+                initWorld(m.mapSize, m.mapStyle, m.playerCount, playerName, victoryConfig, m.difficulty, {
+                    missionId: m.id,
+                });
+                showNoti('Checkpoint could not be restored. Restarted the chapter.', 'info');
+            }
+        } else if (m.id >= 4) clearCheckpoint(m.id);
         showCampaignQuestPanel(m);
         syncCampaignBuildQuestPanel();
         showCampaignBriefingInGame(m);
@@ -337,13 +430,19 @@ function startCampaignMission(missionId) {
 function renderCampaignMissionList() {
     if (!campaignMissionListEl) return;
     const prog = loadCampaignProgress();
+    const complete = CAMPAIGN_MISSIONS.every((m) => prog.beaten[m.id]);
+    const tagline = document.getElementById('campaign-tagline');
+    if (tagline)
+        tagline.textContent = complete
+            ? 'Campaign complete — replay an operation or command your own skirmish.'
+            : 'Ten chapters · The missing register · Local progress';
     campaignMissionListEl.innerHTML = '';
     for (const m of CAMPAIGN_MISSIONS) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'campaign-mission-item';
         const can = canStartMission(m.id, prog.beaten) && m.implemented;
-        const prefix = m.act === 1 ? 'I' : 'II';
+        const prefix = ['', 'I', 'II', 'III'][m.act];
         const done = !!prog.beaten[m.id];
         const label = m.implemented ? (done ? 'CLEARED' : can ? 'DEPLOY' : 'LOCKED') : 'SOON';
         btn.innerHTML = `
@@ -361,6 +460,14 @@ function renderCampaignMissionList() {
             btn.classList.add('campaign-mission-dim');
         }
         campaignMissionListEl.appendChild(btn);
+        const snapshot = can && readCheckpoint(m.id);
+        if (snapshot) {
+            const resume = document.createElement('button');
+            resume.className = 'option-btn';
+            resume.textContent = 'Resume ' + m.codename + ' · ' + Math.floor(snapshot.step / 60) + 's';
+            resume.addEventListener('click', () => startCampaignMission(m.id, snapshot));
+            campaignMissionListEl.appendChild(resume);
+        }
     }
 }
 
@@ -438,10 +545,17 @@ function initWorld(
 ) {
     const rwMap = getRealWorldMap(mapStyle);
     const radius = rwMap ? parseTemplate(rwMap.rows).naturalRadius : getEffectiveMapRadius(mapSize, playerCount);
-    grid = new HexGrid(radius, 30, mapStyle, playerCount);
+    grid = new HexGrid(radius, 30, mapStyle, playerCount, getMissionById(campaign?.missionId)?.seed);
     game = new Game(grid);
+    resetSelection();
+    multiSelected = [];
+    prevSpeedBeforePause = 1;
+    setSpeed(1);
+    infoPanel.classList.add('hidden');
+    buildBtns.forEach((btn) => btn.classList.remove('campaign-locked'));
     game.aiDifficulty = difficulty;
     game.diplomacyEnabled = campaign ? false : Input.getSetting('diplomacyEnabled') !== false;
+    syncBuildKeyLabels();
     renderer = new Renderer(canvas, grid, camera);
     renderer.settings.screenShake = Input.getSetting('screenShake');
     renderer.settings.threatRings = Input.getSetting('threatRings') !== false;
@@ -454,11 +568,13 @@ function initWorld(
 
     const po = playerOptions && typeof playerOptions === 'object' ? playerOptions : {};
     const startOpt = {
+        training: !!campaign,
         humanFactionId: po.humanFactionId != null ? po.humanFactionId | 0 : 0,
         humanLeaderIdx: po.humanLeaderIdx != null ? po.humanLeaderIdx | 0 : 0,
     };
     game.start(playerCount, playerName, victoryConfig, startOpt);
     game.campaign = null;
+    if (!campaign) beginRecording(game, mapStyle);
 
     if (campaign && campaign.missionId != null) {
         const m = getMissionById(campaign.missionId);
@@ -471,6 +587,8 @@ function initWorld(
                 _objectiveHint: m.objectiveHint,
             };
             applyCampaignScenario(game, grid, m.id);
+            game.combatLog.length = 0;
+            game.lastOwnDamageTile = null;
 
             // Defensive guard: if the scenario somehow left the human player without a Government
             // (e.g. an old/buggy scenario script destroyed the starter without rebuilding),
@@ -503,7 +621,9 @@ function initWorld(
         }
     }
 
-    const p1Start = Array.from(grid.tiles.values()).find((t) => t.owner === 1);
+    const p1Start =
+        game.campaign?.objective?.focus ??
+        Array.from(grid.tiles.values()).find((t) => t.owner === 1 && t.structure?.type === 'G');
     if (p1Start) {
         const pos = grid.hexToPixel(p1Start.q, p1Start.r);
         camera.x = -pos.x;
@@ -514,7 +634,10 @@ function initWorld(
         const p0 = game.players[0];
         const f0 = getFaction(p0.factionId);
         const l0 = f0.leaders[p0.leaderIdx] || f0.leaders[0];
-        playerLabelEl.textContent = `${p0.name} · ${f0.code} · ${l0.name}`;
+        playerLabelEl.textContent = game.campaign ? `${p0.name} · SENTINEL` : `${p0.name} · ${f0.code} · ${l0.name}`;
+        if (game.campaign) game.players[1].name = 'Iron Compact';
+        for (const element of document.querySelectorAll('#faction-build-group,#national-title,[data-type="SU"]'))
+            element.classList.toggle('hidden', !!game.campaign);
         updateSignatureBuildButton(p0.factionId);
         updateFactionBuildButtons(p0.factionId);
     }
@@ -523,7 +646,7 @@ function initWorld(
         playerPortraitEl.classList.remove('hidden');
     }
     updateDiplomacyBtnVisibility();
-    lastLogLength = 0;
+    lastLogEntry = null;
     lastDiploEventsLength = 0;
     _notifiedLockExpired.clear();
     combatLogEntries.innerHTML = '';
@@ -561,6 +684,8 @@ function isAttacker(tile) {
 //  INIT INPUT
 // ============================================================================
 Input.init();
+registerOffline();
+initDuel();
 
 // ============================================================================
 //  HOMEPAGE WIRING
@@ -599,6 +724,7 @@ wireOptionRow('map-size-row', (v) => {
 });
 wireOptionRow('map-style-row', (v) => {
     selectedMapStyle = v;
+    document.getElementById('map-size-row').parentElement.classList.toggle('hidden', !!getRealWorldMap(v));
 });
 wireOptionRow('difficulty-row', (v) => {
     selectedDifficulty = v;
@@ -696,6 +822,32 @@ document.getElementById('play-btn')?.addEventListener('click', () => {
     });
 });
 
+document.getElementById('quick-start-btn')?.addEventListener('click', () => startCampaignMission(1));
+
+const progressFile = document.getElementById('progress-file');
+const progressNotice = document.getElementById('progress-notice');
+document.getElementById('save-progress').onclick = () => {
+    const link = document.createElement('a');
+    link.download = 'Sentinel-progress.json';
+    link.href = URL.createObjectURL(new Blob([exportProgress()], { type: 'application/json' }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+document.getElementById('load-progress').onclick = () => progressFile.click();
+progressFile.onchange = async () => {
+    const file = progressFile.files[0];
+    if (!file) return;
+    try {
+        if (file.size > 4096) throw new Error('Oversized progress file');
+        const count = mergeProgress(await file.text());
+        renderCampaignMissionList();
+        progressNotice.textContent = 'Progress merged · ' + count + ' of 10 chapters cleared in sequence.';
+    } catch {
+        progressNotice.textContent = 'Choose a Sentinel progress file. Your existing chapters are unchanged.';
+    } finally {
+        progressFile.value = '';
+    }
+};
 campaignBackBtn?.addEventListener('click', () => {
     closeCampaignScreen();
     homepageEl.classList.remove('hidden');
@@ -718,7 +870,7 @@ document.getElementById('settings-btn-home')?.addEventListener('click', () => op
 let tutStep = 0;
 function renderTutorial(step) {
     tutStep = Math.max(0, Math.min(TUTORIAL_PAGES.length - 1, step));
-    tutBody.innerHTML = TUTORIAL_PAGES[tutStep];
+    tutBody.innerHTML = formatInstructions(TUTORIAL_PAGES[tutStep], Input.getKeybinds());
     tutStepLabel.textContent = `${tutStep + 1} / ${TUTORIAL_PAGES.length}`;
     tutProgressFill.style.width = `${((tutStep + 1) / TUTORIAL_PAGES.length) * 100}%`;
     tutPrev.disabled = tutStep === 0;
@@ -760,6 +912,10 @@ function closeSettings() {
     settingsOverlay.classList.add('hidden');
     Input.stopRebind();
     settingsOpen = false;
+
+    syncCampaignBuildQuestPanel();
+    syncBuildKeyLabels();
+    if (!tutorialOverlay.classList.contains('hidden')) renderTutorial(tutStep);
 
     // Return directly to the game (no forced trip through Resume).
     if (game) setPaused(false);
@@ -878,7 +1034,7 @@ function syncSettingsToggles() {
             renderer.settings.projectileVisual = getProjectileVisualSetting();
         }
         if (key === 'diplomacyEnabled' && game) {
-            game.setDiplomacyEnabled(el.checked);
+            issue(game, 'diplomacy', null, el.checked);
             updateDiplomacyBtnVisibility();
             if (!el.checked) closeDiplomacyPanel();
         }
@@ -936,6 +1092,7 @@ document.addEventListener('fullscreenchange', () => {
 // ============================================================================
 canvas.addEventListener('mousedown', (e) => {
     if (!game) return;
+    if (game.ended) return;
     // While paused, allow build placement (and right-click to cancel build mode);
     // construction progress is naturally frozen because game.gameTime doesn't advance.
     if (game.paused && !selectedBuildType && !(e.button === 2)) return;
@@ -950,65 +1107,21 @@ canvas.addEventListener('mousedown', (e) => {
                 if (!m1c.ok) {
                     showNoti(m1c.msg, 'error');
                 } else {
-                    const success = game.buildStructure(tile, selectedBuildType, 1);
+                    const success = issue(game, 'build', tile, selectedBuildType);
                     if (!success) {
-                        if (NAVY_BUILD_TYPES_UI.has(selectedBuildType)) {
-                            const nDef = UNIT_STATS[selectedBuildType];
-                            const nCost = nDef?.levels?.[0]?.cost ?? 0;
-                            if (tile.buildable) {
-                                showNoti(
-                                    'Navy: not on land — only on your owned, uncontested water (claim with Government, M3, or Port influence)',
-                                    'error'
-                                );
-                            } else if (tile.contested) {
-                                showNoti('Navy: that water is contested', 'error');
-                            } else if (tile.owner !== 1) {
-                                showNoti(
-                                    'Navy: need water you control. Build a Port on the coast or push Government/M3 influence over it',
-                                    'error'
-                                );
-                            } else if (tile.structure) {
-                                showNoti('That hex already has a structure', 'error');
-                            } else if (game.players[0].gold < nCost) {
-                                showNoti('Insufficient gold', 'error');
-                            } else {
-                                showNoti('Cannot place navy here', 'error');
-                            }
-                        } else if (selectedBuildType === 'PT') {
-                            const ptCost = UNIT_STATS.PT?.levels?.[0]?.cost ?? 0;
-                            if (!tile.buildable) {
-                                showNoti('Port: must build on coastal land (next to water)', 'error');
-                            } else if (!game.isCoastalLand(tile)) {
-                                showNoti('Port: not coastal — pick land that touches the sea', 'error');
-                            } else if (tile.contested) {
-                                showNoti('Port: tile is contested', 'error');
-                            } else if (tile.structure) {
-                                showNoti('That hex already has a structure', 'error');
-                            } else if (tile.owner !== 1) {
-                                showNoti('Port: must build on your own coastal land', 'error');
-                            } else if (game.players[0].gold < ptCost) {
-                                showNoti('Insufficient gold', 'error');
-                            } else {
-                                showNoti('Cannot place port here', 'error');
-                            }
-                        } else if (!tile.buildable) {
-                            showNoti("Can't build on water", 'error');
-                        } else if (tile.contested) showNoti('Tile is contested', 'error');
-                        else if (selectedBuildType === 'M' && !game.isVisibleTo(tile, 1))
-                            showNoti('No vision — need a structure nearby', 'error');
-                        else if (selectedBuildType === 'M' && tile.owner && tile.owner !== 1)
-                            showNoti('Militia: your territory or neutral only', 'error');
-                        else if (tile.owner !== 1 && selectedBuildType !== 'M')
-                            showNoti('Must build on your territory', 'error');
-                        else showNoti('Insufficient gold, limit reached, or occupied', 'error');
+                        showNoti(game.buildPreview(tile, selectedBuildType, 1).reason, 'error');
                     } else {
                         const m1n = m1OnBuildPlaced(game, selectedBuildType, tile, true);
-                        game.recomputeFog();
-                        if (m1n?.nudge === 'next')
-                            showNoti('Next: Missile Factory — key 4, then the new pulsing hex.', 'info');
+                        if (m1n?.nudge === 'next') {
+                            const next = game.campaign.buildTutorial.steps[game.campaign.buildTutorial.step];
+                            showNoti(
+                                `Next: ${next.label} — ${keyLabel(next.action, Input.getKeybinds())}, then the pulsing hex.`,
+                                'info'
+                            );
+                        }
                         if (m1n?.nudge === 'complete') {
                             showNoti(
-                                'Training complete. Main objective is in the op panel — take their Government.',
+                                'Build drill complete. Main objective is in the op panel — take their Government.',
                                 'success'
                             );
                         }
@@ -1017,7 +1130,8 @@ canvas.addEventListener('mousedown', (e) => {
                         m1AutoselectBuild();
                     }
                 }
-                if (m1c.ok && !Input.getSetting('quickBuild')) resetSelection();
+                if (m1c.ok && !game.campaign?.buildTutorial?.active && !Input.getSetting('quickBuild'))
+                    resetSelection();
                 dragPaintedHexes = new Set();
                 dragPaintWarned = false;
                 if (tile) dragPaintedHexes.add(`${tile.q},${tile.r}`);
@@ -1089,6 +1203,17 @@ canvas.addEventListener('mousemove', (e) => {
             renderer.hoverTile = tile || null;
             renderer.buildGhostType = selectedBuildType;
             renderer.buildGhostLevel = selectedBuildLevel;
+            if (selectedBuildType === 'MF' || (selectedBuildType && game.campaign?.missionId === 8)) {
+                const price = document.getElementById('placement-price');
+                const { cost, rebate = 0 } = game.buildPreview(tile, selectedBuildType, 1);
+                const amount = cost ?? UNIT_STATS[selectedBuildType].levels[0].cost;
+                const remaining = (game.campaign?.objective?.budget ?? Infinity) - amount + rebate;
+                if (price)
+                    price.textContent =
+                        `$${amount}` +
+                        (rebate ? ` (+$${rebate} back)` : '') +
+                        (remaining < 0 ? ' · Over allowance' : remaining < 425 ? ' · Below $425 for another post' : '');
+            }
         }
 
         if (
@@ -1101,10 +1226,10 @@ canvas.addEventListener('mousemove', (e) => {
             const key = `${tile.q},${tile.r}`;
             if (!dragPaintedHexes.has(key)) {
                 dragPaintedHexes.add(key);
-                const ok = game.buildStructure(tile, selectedBuildType, 1);
+                const ok = issue(game, 'build', tile, selectedBuildType);
                 if (!ok && !dragPaintWarned) {
-                    const def = UNIT_STATS[selectedBuildType];
-                    if (def && game.players[0].gold < def.levels[0].cost) {
+                    const { cost } = game.buildPreview(tile, selectedBuildType, 1);
+                    if (cost != null && game.players[0].gold < cost) {
                         showNoti('Out of gold', 'error');
                         dragPaintWarned = true;
                     }
@@ -1135,12 +1260,12 @@ canvas.addEventListener('mouseup', (e) => {
         const hex = grid.pixelToHex(worldPos.x, worldPos.y);
         const targetTile = grid.getTile(hex.q, hex.r);
 
-        if (targetTile && targetTile !== src) {
+        if (src?.structure && targetTile && targetTile !== src) {
             if (Hex.distance(src, targetTile) <= src.structure.stats.range) {
-                if (game.setAssignedTarget(src, targetTile)) {
+                if (issue(game, 'target', src, targetTile)) {
                     showNoti(`Target locked: (${targetTile.q}, ${targetTile.r})`, 'success');
                     selectTile(src);
-                }
+                } else showNoti('Choose a visible enemy structure', 'error');
             } else {
                 showNoti('Target out of range', 'error');
             }
@@ -1233,6 +1358,7 @@ window.addEventListener('blur', clearDragState);
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
         clearDragState();
+        stopReading();
         if (
             game &&
             !game.paused &&
@@ -1289,7 +1415,7 @@ function handleInput() {
         const entries = document.getElementById('combat-log-entries');
         const log = document.getElementById('combat-log');
         if (entries && log) {
-            entries.classList.toggle('hidden');
+            document.getElementById('combat-log-toggle').click();
         }
     }
 
@@ -1303,7 +1429,7 @@ function handleInput() {
         } else if (multiSelected.length > 0) {
             let upgraded = 0;
             for (const tile of multiSelected) {
-                if (game.upgradeStructure(tile)) upgraded++;
+                if (issue(game, 'upgrade', tile)) upgraded++;
             }
             if (upgraded > 0) {
                 showNoti(`Upgraded ${upgraded} structures!`, 'success');
@@ -1317,7 +1443,7 @@ function handleInput() {
                     ? renderer.hoverTile
                     : game.selectedTile;
             if (target && target.owner === 1 && target.structure) {
-                if (game.upgradeStructure(target)) {
+                if (issue(game, 'upgrade', target)) {
                     showNoti('Upgraded!', 'success');
                     if (target === game.selectedTile) selectTile(target);
                 } else {
@@ -1331,7 +1457,7 @@ function handleInput() {
         if (game.campaign?.buildTutorial?.active) {
             showNoti('Finish the training builds first.', 'error');
         } else {
-            const count = game.upgradeAll(1);
+            const count = issue(game, 'upgradeAll');
             if (count > 0) showNoti(`Upgraded ${count} structures!`, 'success');
             else showNoti('Nothing to upgrade', 'error');
             if (multiSelected.length > 0) showMultiSelectPanel();
@@ -1346,7 +1472,7 @@ function handleInput() {
             let totalRefund = 0;
             const count = multiSelected.length;
             for (const tile of [...multiSelected]) {
-                const r = game.demolishStructure(tile, 1);
+                const r = issue(game, 'demolish', tile);
                 if (r !== false) totalRefund += r;
             }
             if (totalRefund > 0) showNoti(`Demolished ${count} (+$${totalRefund})`, 'success');
@@ -1355,7 +1481,7 @@ function handleInput() {
         } else {
             const target = renderer?.hoverTile?.owner === 1 ? renderer.hoverTile : game.selectedTile;
             if (target && target.owner === 1 && target.structure) {
-                const refund = game.demolishStructure(target, 1);
+                const refund = issue(game, 'demolish', target);
                 if (refund !== false) {
                     showNoti(`Demolished (+$${refund})`, 'success');
                     infoPanel.classList.add('hidden');
@@ -1414,7 +1540,10 @@ function handleInput() {
             if (game.campaign?.buildTutorial?.active) {
                 const st = game.campaign.buildTutorial.steps[game.campaign.buildTutorial.step];
                 if (st && type !== st.type) {
-                    showNoti(`Training: use the ${st.label} hotkey (key ${st.key}) first.`, 'error');
+                    showNoti(
+                        `Training: use the ${st.label} hotkey (key ${keyLabel(st.action, Input.getKeybinds())}) first.`,
+                        'error'
+                    );
                     return;
                 }
             }
@@ -1508,18 +1637,7 @@ document.getElementById('menu-restart')?.addEventListener('click', () => {
         endOverlay.classList.add('hidden');
         setPaused(false);
         if (activeCampaign) {
-            const m = getMissionById(activeCampaign.missionId);
-            if (m && m.implemented) {
-                const nameInput = document.getElementById('player-name');
-                const pn = ((nameInput?.value || '').trim() || game.players[0].name).toUpperCase();
-                const vc = { mode: m.victoryMode, param: m.victoryParam == null ? null : m.victoryParam };
-                showLoadingThen(() => {
-                    initWorld(m.mapSize, m.mapStyle, m.playerCount, pn, vc, m.difficulty, { missionId: m.id });
-                    showCampaignQuestPanel(m);
-                    syncCampaignBuildQuestPanel();
-                    showCampaignBriefingInGame(m);
-                });
-            }
+            startCampaignMission(activeCampaign.missionId);
         } else {
             const vc = { mode: selectedVictoryMode, param: selectedVictoryParam };
             const fSel = document.getElementById('faction-select');
@@ -1565,7 +1683,7 @@ document.getElementById('menu-surrender')?.addEventListener('click', (e) => {
     gameMenuOpen = false;
     gameMenu.classList.add('hidden');
     if (game) {
-        game.defeated.add(1);
+        issue(game, 'surrender');
         setPaused(false);
     }
 });
@@ -1593,15 +1711,20 @@ let tooltipTimer = null;
 buildBtns.forEach((btn) => {
     btn.addEventListener('click', () => {
         const type = btn.dataset.type;
+        if (game?.campaign && (type === 'SU' || FACTION_UNIT_STATS[type])) return;
         if (game?.campaign?.buildTutorial?.active) {
             const st = game.campaign.buildTutorial.steps[game.campaign.buildTutorial.step];
             if (st && type !== st.type) {
-                showNoti(`Training: select ${st.label} only (key ${st.key}).`, 'error');
+                showNoti(
+                    `Training: select ${st.label} only (key ${keyLabel(st.action, Input.getKeybinds())}).`,
+                    'error'
+                );
                 return;
             }
         }
         if (selectedBuildType === type) {
-            resetSelection();
+            // Guided builds are preselected; pressing the displayed shortcut must keep them selected.
+            if (!game?.campaign?.buildTutorial?.active) resetSelection();
             return;
         }
         buildBtns.forEach((b) => b.classList.remove('active'));
@@ -1616,12 +1739,16 @@ buildBtns.forEach((btn) => {
         const hint =
             type === 'M'
                 ? 'PLACE on a VISIBLE tile you own or neutral land'
-                : NAVY_BUILD_TYPES_UI.has(type)
-                  ? 'PLACE on your owned, uncontested water'
-                  : type === 'PT'
-                    ? 'PLACE on your coastal land (touching water)'
-                    : 'PLACE on your own territory (land)';
-        buildModeBanner.innerHTML = `<b>${label}</b> — ${costStr} <span class="dim">· ${hint} · ESC to cancel</span>`;
+                : type === 'POL_NAV'
+                  ? 'PLACE on owned water or coastal land'
+                  : type === 'SUI_NAV'
+                    ? 'PLACE on owned water within four hexes of friendly land'
+                    : NAVY_BUILD_TYPES_UI.has(type)
+                      ? 'PLACE on your owned, uncontested water'
+                      : type === 'PT'
+                        ? 'PLACE on your coastal land (touching water)'
+                        : 'PLACE on your own territory (land)';
+        buildModeBanner.innerHTML = `<b>${label}</b> — <span id="placement-price">${costStr}</span> <span class="dim">· ${hint} · ESC to cancel</span>`;
         buildModeBanner.classList.remove('hidden');
     });
 
@@ -2046,6 +2173,23 @@ function selectTile(tile) {
         return;
     }
 
+    if (tile.owner !== 1 && !game.isVisibleTo(tile, 1)) {
+        const mem = game.players[0].memory.get(`${tile.q},${tile.r}`);
+        infoPanel.classList.remove('hidden');
+        let name = 'Unknown';
+        if (mem?.type) {
+            const def = UNIT_STATS[mem.type];
+            const lv = mem.level != null ? def?.levels?.[mem.level] : null;
+            name = lv?.displayName || def?.name || mem.type;
+        }
+        infoContent.innerHTML = `<h4>${name.toUpperCase()} — LAST SEEN</h4><p>Outside fog. Information may be outdated.</p>`;
+        upgradeBtn.classList.add('hidden');
+        upgradeAllBtn.classList.add('hidden');
+        demolishBtn.classList.add('hidden');
+        clearTargetBtn.classList.add('hidden');
+        return;
+    }
+
     if (!tile.structure) {
         if (tile.contested && game.isVisibleTo(tile, 1)) {
             infoPanel.classList.remove('hidden');
@@ -2071,7 +2215,7 @@ function selectTile(tile) {
             infoPanel.classList.remove('hidden');
             infoContent.innerHTML = `
                 <h4>${kind.toUpperCase()}</h4>
-                <p class="info-owner">Controller: <b>${name}</b></p>
+                <p class="info-owner">Controller: <b>${escapeXml(name)}</b></p>
                 <div class="info-card-stats">${infoStatRow('Gold (this tile)', gStr)}</div>
                 <p class="hint dim">Land &amp; shore pay Gov/M3 within range. Overlapping govs: diminishing returns.</p>
                 ${seaNote}
@@ -2083,23 +2227,6 @@ function selectTile(tile) {
             return;
         }
         infoPanel.classList.add('hidden');
-        return;
-    }
-
-    if (tile.owner !== 1 && !game.isVisibleTo(tile, 1)) {
-        const mem = game.players[0].memory.get(`${tile.q},${tile.r}`);
-        infoPanel.classList.remove('hidden');
-        let name = 'Unknown';
-        if (mem?.type) {
-            const def = UNIT_STATS[mem.type];
-            const lv = mem.level != null ? def?.levels?.[mem.level] : null;
-            name = lv?.displayName || def?.name || mem.type;
-        }
-        infoContent.innerHTML = `<h4>${name.toUpperCase()} — LAST SEEN</h4><p>Outside fog. Information may be outdated.</p>`;
-        upgradeBtn.classList.add('hidden');
-        upgradeAllBtn.classList.add('hidden');
-        demolishBtn.classList.add('hidden');
-        clearTargetBtn.classList.add('hidden');
         return;
     }
 
@@ -2143,7 +2270,7 @@ function selectTile(tile) {
     if (stats.damage != null) statRows.push(infoStatRow('Damage / hit', String(stats.damage)));
     const dps = computeStructureDps(stats);
     if (dps != null) statRows.push(infoStatRow('DPS (max HP)', dps.toFixed(1)));
-    if ((stype === 'RL' || stype === 'AB') && stats.missilesPerShot != null) {
+    if (stats.missilesPerShot > 0) {
         statRows.push(infoStatRow('Missiles / shot', String(stats.missilesPerShot)));
     }
     if (stats.projectiles > 1) statRows.push(infoStatRow('Projectiles / volley', String(stats.projectiles)));
@@ -2171,19 +2298,24 @@ function selectTile(tile) {
             infoStatRow('Recharge', `${(stats.rechargeInterval / 1000).toFixed(1)}s ×${stats.missilesRecharged || 1}`)
         );
     } else if (stats.produceInterval && stype === 'MF') {
-        const raw = stats.missilesProduced || 0;
-        const eff = Math.floor(raw * GAME_CONFIG.MF_GLOBAL_PRODUCTION_MULT);
-        statRows.push(infoStatRow('Cycle', `${(stats.produceInterval / 1000).toFixed(1)}s`));
-        statRows.push(
-            infoStatRow(
-                'Missiles / cycle',
-                `${eff} <span class="dim">(${raw}×${GAME_CONFIG.MF_GLOBAL_PRODUCTION_MULT})</span>`
-            )
-        );
+        const batch = game.factoryBatch(tile);
+        statRows.push(infoStatRow('Cycle', ((stats.produceInterval * game.effFor(tile)) / 1000).toFixed(1) + 's'));
+        statRows.push(infoStatRow('Average / cycle', batch.average.toFixed(2)));
+        statRows.push(infoStatRow('Next batch', String(batch.next)));
     } else if (stats.produceInterval) {
         statRows.push(infoStatRow('Cycle', `${(stats.produceInterval / 1000).toFixed(1)}s`));
     }
-    if (stype === 'AAS') {
+    if (tile.structure.link) statRows.push(infoStatRow('Signal cell', 'Linked'));
+    if (stats.preStock != null)
+        statRows.push(infoStatRow('Local cycles left', String(stats.preStock - (tile.structure._preStockUsed ?? 0))));
+    if (stats.vaultCap)
+        statRows.push(
+            infoStatRow(
+                'Stored until full or sold',
+                Math.floor(tile.structure._vaultStored ?? 0) + ' / ' + stats.vaultCap
+            )
+        );
+    if (stats.chargeCap) {
         statRows.push(infoStatRow('Charges', `${tile.structure.charge || 0} / ${stats.chargeCap || 10}`));
     }
 
@@ -2203,7 +2335,7 @@ function selectTile(tile) {
     let facPlayerLine = '';
     {
         const fo = game.players[tile.owner - 1];
-        if (fo) {
+        if (fo && !game.campaign) {
             const f = getFaction(fo.factionId);
             const l = f.leaders[fo.leaderIdx] || f.leaders[0];
             facPlayerLine = `<p class="hint dim">${f.code} — ${l.name} · <span title="Nation + leader modifiers apply to this player">${f.specialName} signature</span></p>`;
@@ -2216,7 +2348,7 @@ function selectTile(tile) {
     const titleName = (tile.structure.displayName || stats.displayName || UNIT_STATS[stype].name).toUpperCase();
     infoContent.innerHTML = `
         <h4>${titleName} · LVL ${levelIdx + 1}</h4>
-        <p class="info-owner">Owner: ${game.players[tile.owner - 1]?.name || 'P' + tile.owner}</p>
+        <p class="info-owner">Owner: ${escapeXml(game.players[tile.owner - 1]?.name || 'P' + tile.owner)}</p>
         ${facPlayerLine}
         ${govWarmupBlock}
         <div class="info-card-stats">${statRows.join('')}</div>
@@ -2228,7 +2360,7 @@ function selectTile(tile) {
     if (attacker && isOwn && tile.structure.target) {
         clearTargetBtn.classList.remove('hidden');
         clearTargetBtn.onclick = () => {
-            game.clearAssignedTarget(tile);
+            issue(game, 'clear', tile);
             showNoti('Target cleared', 'success');
             selectTile(tile);
         };
@@ -2243,7 +2375,7 @@ function selectTile(tile) {
         upgradeBtn.classList.remove('hidden');
         upgradeBtn.innerText = `UPGRADE ($${discountedCost})`;
         upgradeBtn.onclick = () => {
-            if (game.upgradeStructure(tile)) {
+            if (issue(game, 'upgrade', tile)) {
                 selectTile(tile);
                 showNoti('Upgraded!', 'success');
             } else {
@@ -2263,7 +2395,7 @@ function selectTile(tile) {
             rushBtn.classList.remove('hidden');
             rushBtn.innerText = `RUSH ($${cost} · ${(remaining / 1000).toFixed(1)}s)`;
             rushBtn.onclick = () => {
-                const spent = game.rushBuildCooldown(tile, 1);
+                const spent = issue(game, 'rush', tile);
                 if (spent !== false) {
                     showNoti(`Rushed (-$${spent})`, 'success');
                     selectTile(tile);
@@ -2277,7 +2409,7 @@ function selectTile(tile) {
 
         upgradeAllBtn.classList.remove('hidden');
         upgradeAllBtn.onclick = () => {
-            const count = game.upgradeAll(1);
+            const count = issue(game, 'upgradeAll');
             if (count > 0) {
                 showNoti(`Upgraded ${count} structures!`, 'success');
                 selectTile(tile);
@@ -2287,13 +2419,10 @@ function selectTile(tile) {
         };
 
         demolishBtn.classList.remove('hidden');
-        let totalCost = def.levels[0]?.cost || 0;
-        for (let i = 1; i <= tile.structure.level; i++)
-            totalCost += Math.floor((def.levels[i]?.cost || 0) * GAME_CONFIG.UPGRADE_COST_MULT);
-        const refund = Math.floor(totalCost * GAME_CONFIG.DEMOLISH_REFUND_MULT);
+        const refund = game.demolitionRefund(tile);
         demolishBtn.innerText = `DEMOLISH (+$${refund})`;
         demolishBtn.onclick = () => {
-            const r = game.demolishStructure(tile, 1);
+            const r = issue(game, 'demolish', tile);
             if (r !== false) {
                 showNoti(`Demolished (+$${r})`, 'success');
                 infoPanel.classList.add('hidden');
@@ -2331,10 +2460,7 @@ function showMultiSelectPanel() {
             allUpgradable = false;
         }
 
-        let totalCost = def.levels[0]?.cost || 0;
-        for (let i = 1; i <= tile.structure.level; i++)
-            totalCost += Math.floor((def.levels[i]?.cost || 0) * GAME_CONFIG.UPGRADE_COST_MULT);
-        totalDemolishRefund += Math.floor(totalCost * GAME_CONFIG.DEMOLISH_REFUND_MULT);
+        totalDemolishRefund += game.demolitionRefund(tile);
     }
 
     const typeList = Object.entries(types)
@@ -2352,7 +2478,7 @@ function showMultiSelectPanel() {
         upgradeBtn.onclick = () => {
             let upgraded = 0;
             for (const tile of multiSelected) {
-                if (game.upgradeStructure(tile)) upgraded++;
+                if (issue(game, 'upgrade', tile)) upgraded++;
             }
             if (upgraded > 0) showNoti(`Upgraded ${upgraded} structures!`, 'success');
             else showNoti("Can't upgrade", 'error');
@@ -2364,7 +2490,7 @@ function showMultiSelectPanel() {
 
     upgradeAllBtn.classList.remove('hidden');
     upgradeAllBtn.onclick = () => {
-        const count = game.upgradeAll(1);
+        const count = issue(game, 'upgradeAll');
         if (count > 0) {
             showNoti(`Upgraded ${count} structures!`, 'success');
             showMultiSelectPanel();
@@ -2378,7 +2504,7 @@ function showMultiSelectPanel() {
     demolishBtn.onclick = () => {
         let totalRefund = 0;
         for (const tile of [...multiSelected]) {
-            const r = game.demolishStructure(tile, 1);
+            const r = issue(game, 'demolish', tile);
             if (r !== false) totalRefund += r;
         }
         if (totalRefund > 0) showNoti(`Demolished ${multiSelected.length} (+$${totalRefund})`, 'success');
@@ -2451,7 +2577,6 @@ function buildPortraitSvg(player, size = 48) {
     const color = COLORS[player.portrait.colorKey] || '#888';
     const glyph = player.portrait.glyph || '';
     const initial = player.portrait.initial || '';
-    const half = size / 2;
     return `<svg viewBox="0 0 100 100" width="${size}" height="${size}" aria-hidden="true">
         <defs>
             <linearGradient id="pg${player.id}" x1="0" y1="0" x2="0" y2="1">
@@ -2551,7 +2676,7 @@ function renderDiplomacyPanel() {
         const color = COLORS[`PLAYER${p.id}`] || '#888';
         const portraitSvg = buildPortraitSvg(p, 44);
 
-        let stanceHtml = '';
+        let stanceHtml;
         let actionsHtml = '';
 
         if (defeated) {
@@ -2618,10 +2743,10 @@ function renderDiplomacyPanel() {
             const id = parseInt(btn.dataset.id, 10);
             const act = btn.dataset.act;
             let ok = false;
-            if (act === 'propose') ok = game.proposePeace(1, id);
-            else if (act === 'accept') ok = game.acceptPeace(1, id);
-            else if (act === 'reject') ok = game.rejectPeace(1, id);
-            else if (act === 'forfeit') ok = game.forfeitPeace(1, id);
+            if (act === 'propose') ok = issue(game, 'propose', null, id);
+            else if (act === 'accept') ok = issue(game, 'accept', null, id);
+            else if (act === 'reject') ok = issue(game, 'reject', null, id);
+            else if (act === 'forfeit') ok = issue(game, 'forfeit', null, id);
             if (ok) {
                 const targetName = game.players[id - 1]?.name || `P${id}`;
                 if (act === 'propose') showNoti(`Peace proposal sent to ${targetName}`, 'success');
@@ -2654,13 +2779,13 @@ function showIncomingRequestNoti(fromId) {
     container.appendChild(noti);
     const tid = setTimeout(() => noti.remove(), 15000);
     noti.querySelector('.accept').addEventListener('click', () => {
-        if (game.acceptPeace(1, fromId)) showNoti(`Peace formed with ${fromName}`, 'success');
+        if (issue(game, 'accept', null, fromId)) showNoti(`Peace formed with ${fromName}`, 'success');
         clearTimeout(tid);
         noti.remove();
         if (diplomacyOpen) renderDiplomacyPanel();
     });
     noti.querySelector('.reject').addEventListener('click', () => {
-        if (game.rejectPeace(1, fromId)) showNoti(`Rejected peace with ${fromName}`, 'info');
+        if (issue(game, 'reject', null, fromId)) showNoti(`Rejected peace with ${fromName}`, 'info');
         clearTimeout(tid);
         noti.remove();
         if (diplomacyOpen) renderDiplomacyPanel();
@@ -2712,10 +2837,11 @@ function processDiplomacyEvents() {
 function updateCombatLog() {
     if (!game) return;
     const log = game.combatLog;
-    if (log.length === lastLogLength) return;
+    if (!log.length || log.at(-1) === lastLogEntry) return;
+    const start = lastLogEntry ? log.lastIndexOf(lastLogEntry) + 1 : 0;
 
     const humanId = game.humanId;
-    for (let i = lastLogLength; i < log.length; i++) {
+    for (let i = start; i < log.length; i++) {
         const entry = log[i];
         const div = document.createElement('div');
         const mins = Math.floor(entry.t / 60000);
@@ -2739,12 +2865,14 @@ function updateCombatLog() {
         div.textContent = `[${timeStr}] ${entry.message}`;
         combatLogEntries.appendChild(div);
     }
-    lastLogLength = log.length;
+    lastLogEntry = log.at(-1);
+    while (combatLogEntries.childElementCount > log.length) combatLogEntries.firstElementChild.remove();
     combatLogEntries.scrollTop = combatLogEntries.scrollHeight;
 }
 
 document.getElementById('combat-log-toggle')?.addEventListener('click', () => {
-    combatLogEntries.classList.toggle('hidden');
+    const hidden = combatLogEntries.classList.toggle('hidden');
+    document.getElementById('combat-log-toggle').textContent = hidden ? '+' : '−';
 });
 
 // ============================================================================
@@ -2766,28 +2894,31 @@ function computeThreat() {
 // ============================================================================
 let endShown = false;
 let endOutcomeAt = 0;
-const END_DELAY_MS = 6000;
+const END_DELAY_MS = 1200;
 function maybeShowEndGame() {
     if (!game || endShown) return;
     const nowReal = performance.now();
-    const outcome = game.winner ? 'over' : game.defeated.has(1) ? 'defeat' : null;
+    const outcome = game.draw ? 'draw' : game.winner ? 'over' : game.defeated.has(1) ? 'defeat' : null;
     if (!outcome) {
         endOutcomeAt = 0;
         return;
     }
     if (endOutcomeAt === 0) {
         endOutcomeAt = nowReal;
-        showNoti(
-            outcome === 'defeat'
-                ? 'Your forces have fallen. Watching the battlefield…'
-                : 'The theatre is decided. Final sweep…',
-            'info'
-        );
+        showNoti(outcome === 'defeat' ? 'Your forces have fallen.' : 'The theatre is decided. Final sweep…', 'info');
         return;
     }
     if (nowReal - endOutcomeAt < END_DELAY_MS) return;
 
-    if (game.winner) {
+    if (game.draw) {
+        endShown = true;
+        endTitle.textContent = 'DRAW';
+        endTitle.className = 'end-title';
+        endSub.textContent = 'Simultaneous result.';
+        applyTrainingOutcome(false);
+        renderEndStats();
+        endOverlay.classList.remove('hidden');
+    } else if (game.winner) {
         endShown = true;
         const coWinners = Array.isArray(game.coWinners) ? game.coWinners : null;
         const humanWon = coWinners ? coWinners.includes(1) : game.winner === 1;
@@ -2811,6 +2942,7 @@ function maybeShowEndGame() {
         if (game.campaign && humanWon) {
             markMissionBeaten(game.campaign.missionId);
         }
+        applyTrainingOutcome(humanWon);
         renderEndStats();
         endOverlay.classList.remove('hidden');
     } else if (game.defeated.has(1)) {
@@ -2818,8 +2950,34 @@ function maybeShowEndGame() {
         endTitle.textContent = 'DEFEAT';
         endTitle.className = 'end-title loss';
         endSub.textContent = game.campaign?.mission?.defeat || 'Your government has fallen.';
+        applyTrainingOutcome(false);
         renderEndStats();
         endOverlay.classList.remove('hidden');
+    }
+}
+
+function applyTrainingOutcome(won) {
+    trainingOutcome = game.campaign ? getTrainingOutcome(game.campaign.missionId, won) : null;
+    if (game.campaign) SFX.cue(won ? 'finish' : 'loss');
+    const checkpointButton = document.getElementById('story-resume');
+    const snapshot = !won && game.campaign && readCheckpoint(game.campaign.missionId);
+    checkpointButton.classList.toggle('hidden', !snapshot);
+    checkpointButton.onclick = () => {
+        endOverlay.classList.add('hidden');
+        startCampaignMission(snapshot.missionId, snapshot);
+    };
+    if (won && game.campaign) clearCheckpoint(game.campaign.missionId);
+    const objective = game.campaign?.objective;
+    if (won && objective?.ending) trainingOutcome.message = objective.ending;
+    if (won && objective?.medal) trainingOutcome.title += ' · ' + objective.medal;
+    if (!won && objective?.failure) trainingOutcome.message = objective.failure + ' ' + trainingOutcome.message;
+    endRestart.textContent = trainingOutcome?.action || 'RETURN TO MENU';
+    const readEnd = document.getElementById('read-debrief');
+    readEnd.classList.add('hidden');
+    if (trainingOutcome) {
+        offerReading(readEnd, endSub);
+        endTitle.textContent = trainingOutcome.title;
+        endSub.textContent = trainingOutcome.message.replace(/\*\*/g, '');
     }
 }
 
@@ -2832,9 +2990,10 @@ function renderEndStats() {
 
     const coalition =
         Array.isArray(game.coWinners) && game.coWinners.length > 1
-            ? `<div class="end-stat-card end-stat-wide"><div class="stat-label">Coalition</div><div class="stat-value">${game.coWinners.map((id) => game.players[id - 1]?.name || `P${id}`).join(' · ')}</div></div>`
+            ? `<div class="end-stat-card end-stat-wide"><div class="stat-label">Coalition</div><div class="stat-value">${game.coWinners.map((id) => escapeXml(game.players[id - 1]?.name || `P${id}`)).join(' · ')}</div></div>`
             : '';
 
+    document.getElementById('export-replay').classList.toggle('hidden', !game.recording);
     endStats.innerHTML = `
         ${coalition}
         <div class="end-stat-card"><div class="stat-label">Time</div><div class="stat-value">${mins}:${String(secs).padStart(2, '0')}</div></div>
@@ -2849,14 +3008,31 @@ function renderEndStats() {
     `;
 }
 
+document.getElementById('export-replay').addEventListener('click', () => {
+    if (!game?.recording) return;
+    const link = document.createElement('a');
+    link.download = `rocketio-${game.grid.seed}.json`;
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(exportRecording(game))], { type: 'application/json' }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+});
+
 endRestart.addEventListener('click', () => {
+    stopReading();
+    const nextMissionId = trainingOutcome?.nextMissionId;
+    const finishedTraining = trainingOutcome && nextMissionId === null;
+    trainingOutcome = null;
     endOverlay.classList.add('hidden');
+    if (nextMissionId) {
+        startCampaignMission(nextMissionId);
+        return;
+    }
     endShown = false;
     endOutcomeAt = 0;
     appEl.classList.add('hidden');
     closeCampaignBriefingInGame();
     hideCampaignQuestPanel();
-    if (endReturnTarget === 'campaign' && activeCampaign) {
+    if (!finishedTraining && endReturnTarget === 'campaign' && activeCampaign) {
         homepageEl.classList.add('hidden');
         openCampaignScreen();
     } else {
@@ -3006,14 +3182,22 @@ minimapStatsNextBtn?.addEventListener('click', (e) => {
 
 let lastBuildRefresh = 0;
 function loop(time) {
-    handleInput();
+    if (!appEl.classList.contains('hidden') && !game?.ended) handleInput();
     Input.clearFrame();
 
-    if (game) {
-        game.update(time);
-        if (!game.campaign?.freezeEnemyAi) {
-            updateAI(game, game.gameTime);
+    if (game && !appEl.classList.contains('hidden')) {
+        game.update(time, updateAI);
+        if (game.campaign?.orders) saveCheckpoint(game);
+        if (
+            (game.campaign?.objective && game.campaign.lastDisplay !== game.lastTick) ||
+            (game.campaign?.orders && game.campaign.displayOrders !== game.campaign.orders.length)
+        ) {
+            game.campaign.lastDisplay = game.lastTick;
+            game.campaign.displayOrders = game.campaign.orders?.length;
+            syncCampaignBuildQuestPanel();
         }
+        // Training can freeze bots without freezing the economy readout.
+        computeSharedAssessment(game);
         renderer.multiSelected = multiSelected;
         renderer.render(game);
         renderer.renderMinimap(miniCanvas, game);
@@ -3024,6 +3208,11 @@ function loop(time) {
             const s = p1.seaTileCount | 0;
             tileEl.innerText = s > 0 ? `${p1.tileCount}+${s}` : String(p1.tileCount);
             tileEl.title = s > 0 ? 'Land + near-shore (economy) + open-sea hexes' : 'Land + near-shore (economy tiles)';
+            if (game.victoryConfig.mode === 'domination') {
+                tileEl.innerText = p1.landCount + '/' + game.grid.landTileCount;
+                tileEl.title =
+                    'Uncontested land / total land. Goal ' + Math.round((game.victoryConfig.param || 0.6) * 100) + '%';
+            }
         }
         missileEl.innerText = p1.missiles;
         goldRateEl.innerText = `+${p1.goldRate.toFixed(1)}/s`;
@@ -3033,7 +3222,7 @@ function loop(time) {
         const mc = shared?.missileCons?.get(p1.id) ?? 0;
         missileRateEl.innerText = `+${mp.toFixed(1)}/s · -${mc.toFixed(1)}/s`;
         missileRateEl.title =
-            'Missiles per second: produced (factories) · max consumption (rocket launchers + air bases, if firing continuously)';
+            'Average missiles per second from active factories · maximum shared demand at continuous use';
 
         refreshMinimapStatsOverlay();
 
@@ -3055,7 +3244,10 @@ function loop(time) {
             hasMissileLauncher
         ) {
             game._m1MfNag = true;
-            showNoti('Missile Factories (key 4) resupply launchers. No missiles = your rockets sit idle.', 'info');
+            showNoti(
+                `Missile Factories (key ${keyLabel('build_MF', Input.getKeybinds())}) resupply launchers. No missiles = your rockets sit idle.`,
+                'info'
+            );
         }
 
         const threat = computeThreat();
@@ -3066,7 +3258,10 @@ function loop(time) {
             const dmgSnap = game.players[0].stats.damageTaken;
             const rawDamage = Math.max(0, dmgSnap - lastDamageTakenSample);
             lastDamageTakenSample = dmgSnap;
-            const combatBusy = Math.min(1, threat / 6) * 0.7 + Math.min(1, game.projectiles.length / 40) * 0.3;
+            const combatBusy =
+                Math.min(1, threat / 6) * 0.7 +
+                Math.min(1, game.projectiles.filter((projectile) => projectile.owner === game.humanId).length / 24) *
+                    0.3;
             const recentHit = rawDamage > 0 ? 0.4 : 0;
             musicIntensitySmoothed = musicIntensitySmoothed * 0.7 + Math.min(1, combatBusy + recentHit) * 0.3;
             SFX.setMusicIntensity(musicIntensitySmoothed);
@@ -3090,7 +3285,7 @@ function loop(time) {
         if (game.selectedTile && !infoPanel.classList.contains('hidden') && time - lastInfoRefresh > 250) {
             const t = game.selectedTile;
             const hash = t.structure
-                ? `${t.owner}|${t.contested ? 1 : 0}|${t.structure.type}|${t.structure.level}|${Math.round(t.hp)}|${t.maxHp}|${t.structure.target ? t.structure.target.q + ',' + t.structure.target.r : '-'}|${t.structure.charge ?? ''}|${t.structure.missilesProduced ?? ''}|${t.structure.displayName || ''}`
+                ? `${t.owner}|${t.contested ? 1 : 0}|${t.structure.type}|${t.structure.level}|${Math.round(t.hp)}|${t.maxHp}|${t.structure.target ? t.structure.target.q + ',' + t.structure.target.r : '-'}|${t.structure.charge ?? ''}|${t.structure.productionRemainder ?? t.structure._vaultStored ?? t.structure._preStockUsed ?? ''}|${t.structure.displayName || ''}`
                 : `${t.owner}|${t.contested ? 1 : 0}|empty`;
             if (hash !== _lastInfoHash) {
                 selectTile(t);
@@ -3134,7 +3329,7 @@ function refreshHomeFactionBrief() {
     const fline = document.getElementById('fb-faction-line');
     if (fline) fline.textContent = `${f.name} · ${f.code}`;
     const sub = document.getElementById('fb-subline');
-    if (sub) sub.textContent = f.specialName + ' — signature build';
+    if (sub) sub.textContent = OPENINGS[f.code][2];
 
     const ulN = document.getElementById('fb-nation');
     if (ulN) {
@@ -3148,7 +3343,7 @@ function refreshHomeFactionBrief() {
     const ulL = document.getElementById('fb-leader');
     if (ulL) {
         ulL.innerHTML = '';
-        for (const line of describeModsList(L.mods || {})) {
+        for (const line of fi === 0 && li === 0 ? [] : describeModsList(L.mods || {})) {
             const li0 = document.createElement('li');
             li0.textContent = line;
             ulL.appendChild(li0);
@@ -3164,8 +3359,7 @@ function refreshHomeFactionBrief() {
     }
     const png = document.getElementById('fb-portrait');
     if (png) {
-        png.src = PLACEHOLDER_LEADER_PORTRAIT;
-        png.alt = L.name;
+        png.innerHTML = leaderInsignia(fi, li);
     }
     const lname = document.getElementById('fb-lname');
     if (lname) {
@@ -3173,9 +3367,10 @@ function refreshHomeFactionBrief() {
     }
     const comb = getPlayerMods(fi, li);
     const effLines = describeModsList({ ...comb, startMissiles: comb.startMissiles });
+    if (fi === 0 && li === 0) effLines.push('+$80 project grant');
     const mrg = document.getElementById('fb-merged');
     if (mrg) {
-        mrg.textContent = effLines.length ? 'Combined: ' + effLines.join(' · ') : 'Combined: baseline (no modifiers).';
+        mrg.textContent = effLines.length ? 'Combined · ' + effLines.join(' · ') : 'Standard base rates';
     }
 }
 

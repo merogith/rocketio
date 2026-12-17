@@ -1,3 +1,4 @@
+import { readLocal, writeLocal } from '../core/storage.js';
 import { DEFAULT_KEYBINDS, DEFAULT_SETTINGS } from '../core/constants.js';
 
 const keybinds = {};
@@ -12,7 +13,7 @@ const KEYBINDS_STORAGE_KEY = 'rocketio.keybinds.v2';
 function loadKeybinds() {
     Object.assign(keybinds, DEFAULT_KEYBINDS);
     try {
-        const stored = JSON.parse(localStorage.getItem(KEYBINDS_STORAGE_KEY));
+        const stored = JSON.parse(readLocal(KEYBINDS_STORAGE_KEY));
         if (stored && typeof stored === 'object') {
             Object.assign(keybinds, stored);
         }
@@ -22,13 +23,13 @@ function loadKeybinds() {
 }
 
 function saveKeybinds() {
-    localStorage.setItem(KEYBINDS_STORAGE_KEY, JSON.stringify(keybinds));
+    writeLocal(KEYBINDS_STORAGE_KEY, JSON.stringify(keybinds));
 }
 
 function loadSettings() {
     Object.assign(settings, DEFAULT_SETTINGS);
     try {
-        const stored = JSON.parse(localStorage.getItem('rocketio.settings'));
+        const stored = JSON.parse(readLocal('rocketio.settings'));
         if (stored && typeof stored === 'object') {
             Object.assign(settings, stored);
         }
@@ -42,15 +43,7 @@ function loadSettings() {
 }
 
 function saveSettings() {
-    localStorage.setItem('rocketio.settings', JSON.stringify(settings));
-}
-
-function codeToReverse() {
-    const map = {};
-    for (const action in keybinds) {
-        map[keybinds[action]] = action;
-    }
-    return map;
+    writeLocal('rocketio.settings', JSON.stringify(settings));
 }
 
 function onKeyDown(e) {

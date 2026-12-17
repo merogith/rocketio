@@ -2,10 +2,18 @@ import { COLORS, UNIT_STATS, PROJECTILE_VISUAL_PRESETS } from '../core/constants
 import { getSpecialUnitIcon } from '../data/factions.js';
 import { FACTION_UNIT_STATS } from '../data/factionUnits.js';
 
+// Pointy-top hex corners and outward neighbors, clockwise from the right edge.
+const edges = [
+    [1, 0],
+    [0, 1],
+    [-1, 1],
+    [-1, 0],
+    [0, -1],
+    [1, -1],
+];
+const corners = edges.map((_, i) => [Math.cos(((i - 0.5) * Math.PI) / 3), Math.sin(((i - 0.5) * Math.PI) / 3)]);
 const TARGETABLE_TYPES = new Set(['RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG']);
-const NAVY_BUILD_GHOST = new Set(['DDG', 'AF', 'SSG', 'CV']);
 for (const [tid, def] of Object.entries(FACTION_UNIT_STATS)) {
-    if (def.category === 'nav') NAVY_BUILD_GHOST.add(tid);
     if (def.category === 'off' || def.category === 'gnd' || def.category === 'nav') TARGETABLE_TYPES.add(tid);
 }
 
@@ -18,6 +26,7 @@ export class Renderer {
         this.hoverTile = null;
         this.buildGhostType = null;
         this.buildGhostLevel = 0;
+        this.motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
         this.radarAngle = 0;
         this.time = 0;
         this.settings = { screenShake: true, threatRings: true, hoverRange: true, projectileVisual: 'medium' };
@@ -26,14 +35,15 @@ export class Renderer {
 
     render(gameState) {
         const { ctx, canvas } = this;
-        this.time = gameState.gameTime || performance.now();
+        this.reducedMotion = !!this.motion?.matches;
+        this.time = this.reducedMotion ? 0 : (gameState.gameTime ?? 0);
 
         this._cw = canvas.clientWidth || canvas.width;
         this._ch = canvas.clientHeight || canvas.height;
 
         this._computeVisibleTiles();
 
-        const shake = (this.settings.screenShake && gameState.screenShake) || 0;
+        const shake = (!this.reducedMotion && this.settings.screenShake && gameState.screenShake) || 0;
         const sx = shake ? (Math.random() - 0.5) * shake : 0;
         const sy = shake ? (Math.random() - 0.5) * shake : 0;
         ctx.save();
@@ -46,11 +56,12 @@ export class Renderer {
         this.drawBuildGhost(gameState);
         this.drawAllTargetLines(gameState);
         this.drawProjectiles(gameState);
-        this.drawParticles(gameState);
+        if (!this.reducedMotion) this.drawParticles(gameState);
         this.drawSelection(gameState);
         this.drawTargetDragPreview(gameState);
         this.drawHitCallouts(gameState);
         this.drawCampaignBuildTutorialRing(gameState);
+        if (gameState.campaign?.objective) this.drawObjectives(gameState);
         if (this.settings.threatRings) this.drawThreatIndicators(gameState);
 
         ctx.restore();
@@ -137,6 +148,11 @@ export class Renderer {
                 ctx.fill();
             }
 
+            if (depth <= 2 && size > 12) {
+                ctx.fillStyle = 'rgba(165,213,255,0.28)';
+                ctx.fillRect(x - size * 0.36, y - size * 0.2, 1.5, 1.5);
+                ctx.fillRect(x + size * 0.23, y + size * 0.33, 1.5, 1.5);
+            }
             ctx.strokeStyle = COLORS.WATER_BORDER;
             ctx.lineWidth = 0.5;
             this.hexPath(x, y, size);
@@ -274,17 +290,34 @@ export class Renderer {
         }
 
         ctx.globalAlpha = 1.0;
-        const hasBorder = renderOwner || renderContested;
         ctx.strokeStyle = renderContested
             ? '#ffcc00'
             : renderOwner
-              ? 'rgba(255,255,255,0.85)'
+              ? 'rgba(207,249,255,0.22)'
               : 'rgba(255,255,255,0.05)';
-        ctx.lineWidth = hasBorder ? 1.8 : 0.5;
-        ctx.setLineDash(hasBorder ? [] : [2, 2]);
+        ctx.lineWidth = renderContested ? 1.8 : 0.65;
         this.hexPath(x, y, size);
         ctx.stroke();
-        ctx.setLineDash([]);
+        if (renderOwner && !renderContested) {
+            // Draw only the perimeter brightly. Never consult a hidden rival's
+            // live ownership to infer the shape of an unseen border.
+            ctx.beginPath();
+            for (let i = 0; i < 6; i++) {
+                const q = tile.q + edges[i][0],
+                    r = tile.r + edges[i][1],
+                    key = q + ',' + r;
+                const visible = !fog.human || fog.human.fogVisible.has(key);
+                const adjacent = visible ? this.grid.getTile(q, r) : fog.human.memory.get(key);
+                if (adjacent?.owner === renderOwner && !adjacent.contested) continue;
+                const a = corners[i],
+                    b = corners[(i + 1) % 6];
+                ctx.moveTo(x + size * a[0], y + size * a[1]);
+                ctx.lineTo(x + size * b[0], y + size * b[1]);
+            }
+            ctx.strokeStyle = fog.visible ? 'rgba(231,252,255,.92)' : 'rgba(197,218,234,.45)';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+        }
 
         // Ally tint: secondary inner ring when this tile belongs to a human ally
         if (
@@ -340,9 +373,8 @@ export class Renderer {
         const { ctx } = this;
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
-            const angle = ((2 * Math.PI) / 6) * (i + 0.5);
-            const px = x + size * Math.cos(angle);
-            const py = y + size * Math.sin(angle);
+            const px = x + size * corners[i][0];
+            const py = y + size * corners[i][1];
             if (i === 0) ctx.moveTo(px, py);
             else ctx.lineTo(px, py);
         }
@@ -356,7 +388,9 @@ export class Renderer {
         if (structure.type === 'B') {
             this.drawBarracksBunker(x, y, size, tile, structure, isVisible, gameState);
         } else {
-            const isNavy = structure.type === 'DDG' || structure.type === 'AF' || structure.type === 'SSG';
+            const isNavy =
+                ['DDG', 'AF', 'SSG', 'CV'].includes(structure.type) ||
+                FACTION_UNIT_STATS[structure.type]?.category === 'nav';
             const isPort = structure.type === 'PT';
 
             // Contrast backdrop for naval icons (dark water) and Ports (coastal).
@@ -382,7 +416,7 @@ export class Renderer {
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
 
-            let icon = '❓';
+            let icon = FACTION_UNIT_STATS[structure.type]?.icon || '❓';
             switch (structure.type) {
                 case 'G':
                     icon = '🏛️';
@@ -455,6 +489,25 @@ export class Renderer {
             }
             ctx.globalAlpha = isVisible ? 1 : 0.55;
             ctx.fillText(icon, x, y);
+            const national = FACTION_UNIT_STATS[structure.type];
+            if (national) {
+                // A role letter remains readable if the OS lacks the emoji glyph.
+                const radius = Math.max(5, size * 0.32),
+                    bx = x + size * 0.48,
+                    by = y - size * 0.37;
+                ctx.save();
+                ctx.fillStyle = '#061322';
+                ctx.strokeStyle = COLORS['PLAYER' + tile.owner] || '#acefff';
+                ctx.beginPath();
+                ctx.arc(bx, by, radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.lineWidth = 1;
+                ctx.stroke();
+                ctx.font = 'bold ' + Math.ceil(radius * 1.52) + 'px monospace';
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText(national.category[0].toUpperCase(), bx, by);
+                ctx.restore();
+            }
             ctx.globalAlpha = 1;
 
             // Naval procedural marks: a tiny hull line under icon for DDG,
@@ -466,7 +519,7 @@ export class Renderer {
                 ctx.strokeStyle = '#e8f4ff';
                 ctx.lineWidth = Math.max(1, size * 0.06);
                 ctx.lineCap = 'round';
-                if (structure.type === 'DDG') {
+                if (structure.type !== 'SSG' && structure.type !== 'AF') {
                     ctx.beginPath();
                     ctx.moveTo(x - size * 0.42, y + size * 0.38);
                     ctx.quadraticCurveTo(x, y + size * 0.55, x + size * 0.42, y + size * 0.38);
@@ -762,38 +815,20 @@ export class Renderer {
 
     drawBuildGhost(gameState) {
         if (!this.hoverTile || !this.buildGhostType) return;
-        const { ctx, camera, canvas, grid } = this;
+        const { ctx, camera, grid } = this;
         const tile = this.hoverTile;
         const pos = grid.hexToPixel(tile.q, tile.r);
         const sp = camera.worldToScreen(pos.x, pos.y, this._cw, this._ch);
         const size = grid.hexSize * camera.scale;
 
-        let valid = true;
+        const { ok: valid } = gameState.buildPreview(
+            tile,
+            this.buildGhostType,
+            gameState.humanId,
+            this.buildGhostLevel ?? 0
+        );
         let color = 'rgba(0, 229, 255, 0.85)';
         let fill = 'rgba(0, 229, 255, 0.08)';
-
-        const humanId = gameState.humanId;
-        const p = gameState.players[humanId - 1];
-        if (NAVY_BUILD_GHOST.has(this.buildGhostType)) {
-            const def = UNIT_STATS[this.buildGhostType];
-            const li = this.buildGhostLevel ?? 0;
-            const cost = def?.levels?.[li]?.cost ?? 0;
-            valid = !!gameState.canBuildNavyOn(tile, humanId) && !tile.structure && p && p.gold >= cost;
-        } else if (this.buildGhostType === 'PT') {
-            const def = UNIT_STATS.PT;
-            const li = this.buildGhostLevel ?? 0;
-            const cost = def?.levels?.[li]?.cost ?? 0;
-            valid = !!gameState.canBuildPortOn(tile, humanId) && p && p.gold >= cost;
-        } else if (!tile.buildable) {
-            valid = false;
-        } else {
-            const isOwn = tile.owner === humanId;
-            const isNeutral = tile.owner == null && !tile.contested;
-            if (this.buildGhostType === 'M') {
-                const humanVisible = gameState.players[humanId - 1]?.fogVisible.has(`${tile.q},${tile.r}`);
-                valid = (isOwn || isNeutral) && !tile.structure && !tile.contested && humanVisible;
-            } else valid = isOwn && !tile.structure && !tile.contested;
-        }
         if (!valid) {
             color = 'rgba(255, 61, 0, 0.8)';
             fill = 'rgba(255, 61, 0, 0.1)';
@@ -824,7 +859,7 @@ export class Renderer {
     }
 
     drawHexRing(centerQ, centerR, radius, fillColor) {
-        const { ctx, canvas, camera, grid } = this;
+        const { ctx, camera, grid } = this;
         ctx.save();
         for (let dq = -radius; dq <= radius; dq++) {
             for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
@@ -845,7 +880,7 @@ export class Renderer {
 
     // ------------------------------------------------------------------ TARGETS
     drawAllTargetLines(gameState) {
-        const { ctx, canvas, camera, grid } = this;
+        const { ctx, camera, grid } = this;
         const humanId = gameState.humanId;
         ctx.save();
         for (const tile of grid.tiles.values()) {
@@ -947,7 +982,7 @@ export class Renderer {
 
     // ------------------------------------------------------------------ PROJECTILES (per-type visuals)
     drawProjectiles(gameState) {
-        const { ctx, camera, canvas } = this;
+        const { ctx, camera } = this;
         const visible = this._visibleProjectilesForRender(gameState);
         for (const p of visible) {
             const sp = camera.worldToScreen(p.x, p.y, this._cw, this._ch);
@@ -1101,7 +1136,7 @@ export class Renderer {
     }
 
     drawParticles(gameState) {
-        const { ctx, camera, canvas } = this;
+        const { ctx, camera } = this;
         for (const p of gameState.particles) {
             const sp = camera.worldToScreen(p.x, p.y, this._cw, this._ch);
             const alpha = 1 - p.age / p.life;
@@ -1116,7 +1151,7 @@ export class Renderer {
 
     // ------------------------------------------------------------------ SELECTION + DRAG PREVIEW
     drawSelection(gameState) {
-        const { ctx, canvas } = this;
+        const { ctx } = this;
 
         if (this.multiSelected && this.multiSelected.length > 0) {
             for (const tile of this.multiSelected) {
@@ -1137,6 +1172,60 @@ export class Renderer {
         ctx.lineWidth = 3;
         this.hexPath(sp.x, sp.y, this.grid.hexSize * 1.1 * this.camera.scale);
         ctx.stroke();
+    }
+
+    drawObjectives(game) {
+        const { grid, camera, ctx } = this;
+        const project = (t) => {
+            const p = grid.hexToPixel(t.q, t.r);
+            return camera.worldToScreen(p.x, p.y, this._cw, this._ch);
+        };
+        const size = grid.hexSize * camera.scale;
+        ctx.save();
+        ctx.strokeStyle = '#00e5ff';
+        ctx.lineWidth = 1.6;
+        if (game.campaign.missionId === 3)
+            for (const { tile: t, sx, sy } of this._visibleTiles) {
+                if (t.owner !== 1 || t.structure || t.contested || !game.isCoastalLand(t)) continue;
+                this.hexPath(sx, sy, size * 0.8);
+                ctx.stroke();
+            }
+        for (const lamp of game.campaign.objective.lamps) {
+            const { x, y: cy } = project(lamp);
+            const y = grid.getTile(lamp.q, lamp.r).structure ? cy - size * 1.35 : cy;
+            const radius = Math.max(14, size * 0.9);
+            const active = lamp.since !== null;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, Math.PI * 2);
+            ctx.fillStyle = '#061322';
+            ctx.fill();
+            ctx.strokeStyle = active ? '#51ffc1' : '#ffd36a';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.font = 'bold 15px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillStyle = ctx.strokeStyle;
+            ctx.fillText(lamp.label, x, y);
+            if (lamp.pulse) {
+                const phase = this.time % 1600;
+                ctx.fillText(phase < 300 || (phase >= 500 && phase < 800) ? '••' : '·', x, y - radius - 8);
+            }
+            if (active && game.campaign.objective.duration) {
+                ctx.beginPath();
+                ctx.arc(
+                    x,
+                    y,
+                    radius + 4,
+                    -Math.PI / 2,
+                    Math.PI * 2 * Math.min(1, (game.gameTime - lamp.since) / game.campaign.objective.duration) -
+                        Math.PI / 2
+                );
+                ctx.lineWidth = 4;
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
     }
 
     drawCampaignBuildTutorialRing(gameState) {
@@ -1167,7 +1256,7 @@ export class Renderer {
     }
 
     drawTargetDragPreview(gameState) {
-        const { ctx, canvas } = this;
+        const { ctx } = this;
         if (!gameState.isTargeting || !gameState.currentTargetSource) return;
         const startPos = this.grid.hexToPixel(gameState.currentTargetSource.q, gameState.currentTargetSource.r);
         const ss = this.camera.worldToScreen(startPos.x, startPos.y, this._cw, this._ch);
@@ -1183,7 +1272,7 @@ export class Renderer {
 
     // ------------------------------------------------------------------ CALLOUTS + THREAT
     drawHitCallouts(gameState) {
-        const { ctx, canvas, camera, grid } = this;
+        const { ctx, camera, grid } = this;
         const now = gameState.gameTime || performance.now();
         for (const ev of gameState.events) {
             if (ev.kind !== 'hit') continue;
@@ -1194,7 +1283,7 @@ export class Renderer {
             const age = (now - ev.t) / 1500;
             if (age > 1) continue;
             const alpha = 1 - age;
-            const radius = 30 + age * 50;
+            const radius = this.reducedMotion ? 30 : 30 + age * 50;
             ctx.save();
             ctx.strokeStyle = `rgba(255, 61, 0, ${alpha})`;
             ctx.lineWidth = 2;
@@ -1206,7 +1295,7 @@ export class Renderer {
     }
 
     drawThreatIndicators(gameState) {
-        const { ctx, canvas, camera, grid } = this;
+        const { ctx, camera, grid } = this;
         const now = gameState.gameTime || performance.now();
         const humanId = gameState.humanId;
         const sz = grid.hexSize * camera.scale;
@@ -1217,7 +1306,7 @@ export class Renderer {
             const timeSinceDmg = now - (tile.lastDamageTime || 0);
             if (timeSinceDmg > 2000 || timeSinceDmg <= 0) continue;
 
-            const pulse = Math.sin(now * 0.008) * 0.3 + 0.5;
+            const pulse = Math.sin(this.time * 0.008) * 0.3 + 0.5;
             ctx.save();
             ctx.strokeStyle = `rgba(255, 61, 0, ${pulse * (1 - timeSinceDmg / 2000)})`;
             ctx.lineWidth = 2;
@@ -1231,7 +1320,7 @@ export class Renderer {
         // Telegraphs WHO is being hit and FROM WHERE, so the player has a couple seconds to react.
         const projectiles = gameState.projectiles;
         if (projectiles && projectiles.length) {
-            const pulse = 0.55 + Math.sin(now * 0.012) * 0.35;
+            const pulse = 0.55 + Math.sin(this.time * 0.012) * 0.35;
             for (const p of projectiles) {
                 if (!p.targetQR) continue;
                 const tile = grid.getTile(p.targetQR.q, p.targetQR.r);

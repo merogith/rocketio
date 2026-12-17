@@ -37,8 +37,8 @@ export const GAME_CONFIG = {
     STARTING_GOLD: 2000,
     STARTING_MISSILES: 4,
     TICK_RATE_MS: 1000,
-    /** Max economy ticks processed in one animation frame (catch-up after long frames / tab background). */
-    MAX_TICKS_CATCHUP_PER_FRAME: 120,
+    /** Max simulation steps processed in one animation frame (catch-up after long frames / tab background). */
+    MAX_STEPS_PER_FRAME: 120,
     DEFAULT_VISION: 3,
     HP_REGEN_RATE: 0.008,        // 0.8% of maxHp per second
     REGEN_COOLDOWN_MS: 5000,     // 5s after last damage before regen starts

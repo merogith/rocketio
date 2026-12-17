@@ -31,3 +31,51 @@ jobs:
 
       - name: Build
         run: npm run build
+
+      - name: Verify offline restart and replay
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: npm run test:offline
+
+      - name: Verify bad update recovery and activation after closing
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: npm run test:update
+
+      - name: Package private rooms
+        run: |
+          python3 tools/package-rooms.py
+          python3 -m zipfile -t RocketIO-rooms.zip
+          python3 -m zipfile -e RocketIO-rooms.zip "$RUNNER_TEMP/room-package"
+
+      - name: Verify two-player rooms and reconnects from the extracted archive
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: npm run test:rooms -- "$RUNNER_TEMP/room-package"
+
+      - name: Save tested room host
+        uses: actions/upload-artifact@v4
+        with:
+          name: RocketIO-rooms
+          path: ${{ runner.temp }}/room-package
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Assemble offline playtest
+        run: |
+          python3 tools/package-offline.py
+          python3 -m zipfile -t RocketIO-offline.zip
+          python3 -m zipfile -e RocketIO-offline.zip "$RUNNER_TEMP/rocketio-package"
+
+      - name: Verify the offline launcher from a fresh profile
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
+        run: node tools/test-launcher.js "$RUNNER_TEMP/rocketio-package"
+
+      - name: Save tested desktop build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RocketIO-offline
+          path: ${{ runner.temp }}/rocketio-package
+          if-no-files-found: error
+          retention-days: 14

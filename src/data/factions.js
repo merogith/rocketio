@@ -35,7 +35,7 @@ export function describeModsList(m) {
     }
     const e = m.effMult;
     if (e != null && Math.abs(e - 1) > 1e-4) {
-        lines.push(`Fire rate ${fmt((1 - e) * 100)}`);
+        lines.push(`Cycle time ${fmt((e - 1) * 100)}`);
     }
     const mf = m.mfMult;
     if (mf != null && Math.abs(mf - 1) > 1e-4) {
@@ -52,7 +52,7 @@ export function describeModsList(m) {
     }
     const o = m.outSupplyMult;
     if (o != null && Math.abs(o - 1) > 1e-4) {
-        lines.push(`Supply resilience ${fmt((1 - o) * 100)}`);
+        lines.push(`Out-of-supply penalty ${fmt((o - 1) * 100)}`);
     }
     const sm = m.startMissiles;
     if (sm != null && (sm | 0) !== 0) {
@@ -161,7 +161,7 @@ export const FACTIONS = [
             desc: 'After a confirmed kill, the next salvo is ready 40% sooner (one trigger per 10s per silo). Rewards relentless pressure.',
         },
         leaders: [
-            { name: 'Joe Biden', mods: { goldMult: 1.06 } }, // Bidenomics
+            { name: 'Joe Biden', mods: {} }, // Infrastructure Bill
             { name: 'Donald Trump', mods: { dealtMult: 1.05, takenMult: 1.02 } }, // Maximum Pressure — hits harder, takes a bit more
             { name: 'Barack Obama', mods: { effMult: 0.95 } }, // Drone-Era Doctrine
         ],

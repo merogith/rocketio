@@ -4,24 +4,36 @@
 
 Command one of **14 world powers**, each with its own doctrine, leader perks, and a roster of unique units. Expand your borders, balance a missile economy against your defenses, and out-maneuver up to six rival AIs across procedurally generated and hand-authored real-world maps.
 
-> No engine, no framework, no asset pipeline — every tile, unit, projectile, and sound is generated procedurally at runtime.
+> The board uses Canvas, the score uses Web Audio and the production build includes its fonts. Private matches use a separate Node server.
 
 ---
 
 ## Try it
 
-[Play RocketIO](https://merogith.github.io/rocketio/) on a desktop browser at 1280 × 720 or larger. Choose **How to Play** for the tutorial, or start a skirmish from the main menu.
+Use a desktop browser at 1280 × 720 or larger. Choose **Play the guided demo** to learn the controls, **Sentinel Campaign** to continue the ten-chapter story, or **Custom Skirmish** to choose your nation and leader. Follow Ferry 6 and the missing register through two possible endings. See the [chapter guide](docs/CAMPAIGN_ROADMAP.md). Clearing a chapter unlocks the next one. Use **Export progress** to transfer completed chapters between browsers.
 
-For the engineering behind the game, see the [balance methodology](docs/BALANCE.md) and the [headless simulation test](tests/smoke.test.js). They show how I compared unit efficiency within each role, corrected an outlier, and added a regression check for future changes.
+The [GitHub Pages site](https://merogith.github.io/rocketio/) may serve an earlier build. Use the artifacts on the latest successful CI run for the tested revision.
+
+## Private online playtest
+
+Extract **RocketIO-rooms** and run `node server/index.js` with Node 20 or later. Open http://127.0.0.1:4179/ and choose **Private 1v1**. One player shares the invite and both players ready up. Two maps, one-hour Regime Change, fixed speed, a 30-second reconnect allowance per seat and rematches with sides reversed are available. See [running a trusted LAN or HTTPS host](docs/ROOMS.md). Static hosts support solo play. All nations are available for comparative testing.
+
+For the engineering behind the game, see the [balance methodology](docs/BALANCE.md), [paired results](docs/PLAYTEST_RESULTS.md) and [headless simulation test](tests/smoke.test.js). They show how I compared unit efficiency within each role, corrected an outlier, and added a regression check for future changes.
+
+## Offline playtest
+
+Build with `npm ci` and `npm run build`. Serve `dist/` on localhost or HTTPS, including `sw.js` at the game root. Use `npm run preview` to test locally. Wait for **Available offline** before disconnecting. Reopen the same URL in the same browser profile. The production build includes the fonts, art, code and training content. Updates wait until all game tabs close. Clearing the browser’s site data removes the offline copy and saves.
+
+For a first launch without internet access, build on a connected machine and run `python3 tools/package-offline.py`. Copy `RocketIO-offline.zip`, extract it and run `python3 play.py` or `py -3 play.py` on Windows. The launcher needs Python 3.9 or later and binds only to this computer. See [the playtest checklist](docs/PLAYTEST.md) for recording and reproducing a skirmish.
 
 ## Highlights
 
-- **14 playable factions**, each with 5 faction-unique units (70 total) layered on a shared 20-structure tech tree — economy, defense, offense, ground, and navy.
+- **14 playable factions**, each with 5 faction-unique units (70 total) layered on a shared 19-structure tech tree — economy, defense, offense, ground, and navy.
 - **Doctrine-driven AI** with distinct personalities (Aggressor, Turtle, Bomber, Economist, Raider, Swarm, and more) that reads your composition and shifts phases from expansion to domination.
 - **Five victory modes** — Conquest, Domination, Regime Change, Blitz, and Last Stand — with adjustable parameters.
 - **Real missile economy** — factories produce missiles, launchers consume them, and anti-air batteries intercept incoming volleys. Supply, not just gold, gates your offense.
 - **Procedural everything** — hex terrain (gradient-noise continents, archipelagos, inland seas) plus hand-authored coastlines (Mediterranean, British Isles, Japan, Caribbean); ZzFX sound effects and an adaptive WebAudio score that tightens with on-screen threat.
-- **Fog of war** with a remembered last-known-enemy layer, draggable/collapsible HUD panels, a single-player campaign, and a full tutorial.
+- **Fog of war** with a remembered last-known-enemy layer, draggable/collapsible HUD panels, ten playable chapters, a full tutorial and optional local speech for dispatches.
 
 ## Run it locally
 
@@ -30,17 +42,21 @@ npm install
 npm run dev      # start the Vite dev server, then open the printed URL
 ```
 
-Other scripts:
+### Scripts
 
-| Script            | Purpose                                                              |
-| ----------------- | -------------------------------------------------------------------- |
-| `npm run build`   | Production build to `dist/`                                          |
-| `npm run preview` | Serve the production build                                           |
-| `npm test`        | Run the Vitest suite (hex math, economy, balance, headless game sim) |
-| `npm run lint`    | ESLint                                                               |
-| `npm run format`  | Prettier                                                             |
+| Script                 | Purpose                                                              |
+| ---------------------- | -------------------------------------------------------------------- |
+| `npm run build`        | Production build to `dist/`                                          |
+| `npm run preview`      | Serve the production build                                           |
+| `npm test`             | Run the Vitest suite (hex math, economy, balance, headless game sim) |
+| `npm run rooms`        | Serve the built game and private room server                         |
+| `npm run test:rooms`   | Exercise both browser seats                                          |
+| `npm run test:offline` | Exercise disconnected restart, campaign and replay                   |
+| `npm run test:update`  | Verify recovery from a damaged update                                |
+| `npm run lint`         | ESLint                                                               |
+| `npm run format`       | Prettier                                                             |
 
-> **Display:** designed for desktop browsers at 1280×720 and up.
+> The automated browser tests require a production build and Chromium. Set `CHROMIUM_PATH` when needed.
 
 ## Controls
 

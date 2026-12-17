@@ -6,12 +6,17 @@
     "description": "A real-time hex-grid strategy game built with vanilla JavaScript and Canvas.",
     "scripts": {
         "dev": "vite",
+        "rooms": "node server/index.js",
         "build": "vite build",
+        "postbuild": "node tools/offline-build.js",
         "preview": "vite preview",
         "lint": "eslint .",
         "format": "prettier --write \"**/*.{js,css,html,json,md}\"",
         "format:check": "prettier --check \"**/*.{js,css,html,json,md}\"",
-        "test": "vitest run"
+        "test": "vitest run",
+        "test:update": "node tools/test-update.js",
+        "test:rooms": "node tools/test-rooms.js",
+        "test:offline": "node tools/test-offline.js"
     },
     "devDependencies": {
         "@eslint/js": "^10.0.1",
@@ -19,8 +24,15 @@
         "eslint-config-prettier": "^10.1.8",
         "globals": "^17.6.0",
         "jsdom": "^29.1.1",
+        "playwright-core": "1.66.0",
         "prettier": "^3.8.4",
         "vite": "^5.0.0",
         "vitest": "^4.1.9"
+    },
+    "dependencies": {
+        "@fontsource/jetbrains-mono": "5.3.1",
+        "@fontsource/orbitron": "5.3.1",
+        "@fontsource/rajdhani": "5.3.1",
+        "ws": "8.23.3"
     }
 }
