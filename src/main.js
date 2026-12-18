@@ -25,7 +25,7 @@ import {
     DIPLOMACY,
     govGoldBandLinesHtml,
 } from './core/constants.js';
-import { getFactionSignatureL3, getSpecialUnitName } from './data/factions.js';
+import { flag, portrait, openGuide, unitName, notes, placement, unitFacts, pairing } from './ui/fieldGuide.js';
 import { FACTION_UNITS_BY_CODE, FACTION_UNIT_STATS } from './data/factionUnits.js';
 import { TUTORIAL_PAGES } from './ui/tutorial.js';
 import { capture, saveCheckpoint, readCheckpoint, clearCheckpoint, restore } from './data/checkpoint.js';
@@ -48,7 +48,7 @@ import { updateAI, computeSharedAssessment } from './ai/ai.js';
 import { offerReading, stopReading, radioHeader } from './ui/radio.js';
 import { SFX } from './render/sfx.js';
 import { FACTIONS, getFaction, describeModsList, getPlayerMods } from './data/factions.js';
-import { FACTION_BANNERS, leaderInsignia, getSpecialUnitBlurb, getLeaderPerkText } from './ui/factionsDisplay.js';
+import { getLeaderPerkText } from './ui/factionsDisplay.js';
 // Side-effect import: wires up draggable/collapsible HUD panels once #app is shown.
 import './ui/uiPanels.js';
 
@@ -122,10 +122,9 @@ const diplomacyCapMax = document.getElementById('diplomacy-cap-max');
 const diplomacyCloseBtn = document.getElementById('diplomacy-close');
 const playerPortraitEl = document.getElementById('player-portrait');
 
-const TARGETABLE_TYPES = new Set(['RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG']);
-const NAVY_BUILD_TYPES_UI = new Set(['DDG', 'AF', 'SSG', 'CV']);
+const TARGETABLE_TYPES = new Set(['CV', 'ICBM', 'RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG']);
+
 for (const [tid, def] of Object.entries(FACTION_UNIT_STATS)) {
-    if (def.category === 'nav') NAVY_BUILD_TYPES_UI.add(tid);
     if (def.category === 'off' || def.category === 'gnd' || def.category === 'nav') TARGETABLE_TYPES.add(tid);
 }
 
@@ -261,19 +260,18 @@ function syncBuildKeyLabels() {
         if (!(action in bindings)) return;
         const tag = btn.querySelector('.shortcut-tag');
         if (tag) tag.textContent = bindings[action] ? keyLabel(action, bindings) : '·';
-        btn.title = btn.title.replace(/^\[[^\]]*\]/, `[${keyLabel(action, bindings)}]`);
+        btn.removeAttribute('title');
     });
 }
 
 function updateSignatureBuildButton(factionId) {
     const btn = document.querySelector('.build-btn[data-type="SU"]');
     if (!btn) return;
-    const sn = getSpecialUnitName(factionId);
-    const sig = getFactionSignatureL3(factionId);
-    const nameEl = btn.querySelector('.name');
-    if (nameEl) nameEl.textContent = sn.split(' ')[0];
-    btn.setAttribute('aria-label', sn);
-    btn.title = `[${keyLabel('build_SU', Input.getKeybinds())}] ${sn} — faction signature. L3 “${sig.label}”: ${sig.desc}`;
+    const sn = unitName('SU', factionId);
+    btn.querySelector('.name').textContent = sn;
+    btn.setAttribute('aria-label', sn + ' · Signature');
+    document.getElementById('national-title').innerHTML =
+        flag(factionId) + FACTIONS[factionId].code + ' · National units';
 }
 
 /**
@@ -299,7 +297,7 @@ function updateFactionBuildButtons(factionId) {
         if (iconEl) iconEl.innerHTML = unitMark(unitId);
         if (nameEl) nameEl.textContent = def.name;
         if (costEl) costEl.textContent = `$${def.levels[0].cost}`;
-        btn.title = `${def.name} (${slot.toUpperCase()}) — national unit. Cost $${def.levels[0].cost}.`;
+        btn.removeAttribute('title');
     }
 }
 
@@ -643,6 +641,7 @@ function initWorld(
         playerLabelEl.textContent = p0.name;
         const identity = document.createElement('small');
         identity.textContent = game.campaign ? 'Sentinel Command' : `${f0.code} · ${l0.name}`;
+        if (!game.campaign) identity.insertAdjacentHTML('afterbegin', flag(p0.factionId));
         playerLabelEl.append(identity);
         if (game.campaign) game.players[1].name = 'Iron Compact';
         for (const element of document.querySelectorAll('#faction-build-group,#national-title,[data-type="SU"]'))
@@ -654,7 +653,7 @@ function initWorld(
         const player = game.players[0];
         playerPortraitEl.innerHTML = game.campaign
             ? '<img src="./assets/signal.svg" alt="" />'
-            : leaderInsignia(player.factionId, player.leaderIdx);
+            : portrait(player.factionId, player.leaderIdx);
         playerPortraitEl.classList.remove('hidden');
     }
     updateDiplomacyBtnVisibility();
@@ -699,6 +698,23 @@ Input.init();
 registerOffline();
 initSetup();
 initDuel();
+for (const button of document.querySelectorAll('.open-reference'))
+    button.onclick = () => openGuide(Number(document.getElementById('faction-select').value) || 0);
+document.getElementById('battle-guide').onclick = () => {
+    if (!game) return;
+    const active = game;
+    const resume = !active.paused;
+    if (resume) setPaused(true);
+    const tile = active.selectedTile;
+    const fi = active.players[(tile?.owner || 1) - 1]?.factionId || 0;
+    openGuide(
+        selectedBuildType ? active.players[0].factionId : fi,
+        selectedBuildType || tile?.structure?.type || (active.campaign ? 'RL' : 'SU'),
+        () => {
+            if (resume && active === game && !active.ended) setPaused(false);
+        }
+    );
+};
 
 // ============================================================================
 //  HOMEPAGE WIRING
@@ -1223,9 +1239,21 @@ canvas.addEventListener('mousemove', (e) => {
             renderer.hoverTile = tile || null;
             renderer.buildGhostType = selectedBuildType;
             renderer.buildGhostLevel = selectedBuildLevel;
-            if (selectedBuildType === 'MF' || (selectedBuildType && game.campaign?.missionId === 8)) {
+            if (selectedBuildType) {
+                const help = document.getElementById('placement-tip');
+                const preview = game.buildPreview(tile, selectedBuildType, 1);
+                const pair = pairing(selectedBuildType, game.players[0].factionId);
+                if (help) {
+                    const on = preview.ok && pair && game.formationActive(tile, selectedBuildType, 2, 1);
+                    help.classList.toggle('ready', !!on);
+                    help.textContent =
+                        preview.reason ||
+                        (pair
+                            ? (selectedBuildType === 'SU' ? '' : 'L3 · ') + (on ? '✓ ' : '') + pair
+                            : placement(selectedBuildType));
+                }
                 const price = document.getElementById('placement-price');
-                const { cost, rebate = 0 } = game.buildPreview(tile, selectedBuildType, 1);
+                const { cost, rebate = 0 } = preview;
                 const amount = cost ?? UNIT_STATS[selectedBuildType].levels[0].cost;
                 const remaining = (game.campaign?.objective?.budget ?? Infinity) - amount + rebate;
                 if (price)
@@ -1395,7 +1423,8 @@ document.addEventListener('visibilitychange', () => {
 //  KEYBOARD via Input module
 // ============================================================================
 function handleInput() {
-    if (!game || !campaignBriefingOverlay.classList.contains('hidden')) return;
+    if (!game || document.getElementById('field-guide') || !campaignBriefingOverlay.classList.contains('hidden'))
+        return;
 
     const speed = 18;
     if (Input.isDown('pan_up')) camera.y += speed / camera.scale;
@@ -1532,8 +1561,7 @@ function handleInput() {
     if (Input.consumePress('settings')) openSettings();
 
     // Build hotkeys
-    // Order matches the palette DOM (Economy → Defense → Offense → Ground → Navy)
-    // so buildBtns[i] (querySelectorAll on .build-btn) resolves to the right tile.
+    // Resolve by unit ID because the signature lives in the national section.
     const buildTypes = [
         'G',
         'MF',
@@ -1555,7 +1583,7 @@ function handleInput() {
         'AF',
         'SSG',
     ];
-    buildTypes.forEach((type, i) => {
+    buildTypes.forEach((type) => {
         if (Input.consumePress(`build_${type}`)) {
             if (game.campaign?.buildTutorial?.active) {
                 const st = game.campaign.buildTutorial.steps[game.campaign.buildTutorial.step];
@@ -1567,7 +1595,7 @@ function handleInput() {
                     return;
                 }
             }
-            const btn = buildBtns[i];
+            const btn = document.querySelector(`.build-btn[data-type="${type}"]`);
             if (btn) btn.click();
         }
     });
@@ -1754,21 +1782,8 @@ buildBtns.forEach((btn) => {
 
         const def = UNIT_STATS[type];
         const lvl = def.levels[0];
-        const label = def.name.toUpperCase();
-        const costStr = `$${lvl.cost}`;
-        const hint =
-            type === 'M'
-                ? 'PLACE on a VISIBLE tile you own or neutral land'
-                : type === 'POL_NAV'
-                  ? 'PLACE on owned water or coastal land'
-                  : type === 'SUI_NAV'
-                    ? 'PLACE on owned water within four hexes of friendly land'
-                    : NAVY_BUILD_TYPES_UI.has(type)
-                      ? 'PLACE on your owned, uncontested water'
-                      : type === 'PT'
-                        ? 'PLACE on your coastal land (touching water)'
-                        : 'PLACE on your own territory (land)';
-        buildModeBanner.innerHTML = `<b>${label}</b> — <span id="placement-price">${costStr}</span> <span class="dim">· ${hint} · ESC to cancel</span>`;
+        const label = unitName(type, game.players[0].factionId);
+        buildModeBanner.innerHTML = `<b>${label}</b> · <span id="placement-price">$${lvl.cost}</span> <span id="placement-tip">${placement(type)}</span> <span class="dim"> · Esc to cancel</span>`;
         buildModeBanner.classList.remove('hidden');
     });
 
@@ -1787,338 +1802,18 @@ function infoStatRow(label, val) {
 
 function computeStructureDps(stats) {
     if (!stats.damage || !stats.interval) return null;
-    const volley = stats.damage * (stats.projectiles || 1);
+    const volley = stats.damage * ((stats.projectiles || 1) + (stats.airWing ? 1 : 0));
     return volley / (stats.interval / 1000);
-}
-
-/** Lv3 (levelIdx 2) special — shown in selection info panel. */
-function structureL3PerkHtml(type, levelIdx, opts = {}) {
-    if (levelIdx !== 2) return '';
-    switch (type) {
-        case 'G':
-            return `<p class="info-perk"><b>Lv3 — Capitol</b> · Friendly tiles in influence: +${Math.round((GAME_CONFIG.GOV_L3_GOLD_AURA_MULT - 1) * 100)}% gold AND friendly structures regenerate ×${GAME_CONFIG.GOV_L3_REGEN_AURA_MULT} HP/s (non-stacking).</p>`;
-        case 'RL':
-            return `<p class="info-perk"><b>Lv3 — Siege</b> · 2 missiles per volley. ${Math.round(GAME_CONFIG.RL_L3_SPLASH_CHANCE * 100)}% chance to deal ${Math.round(GAME_CONFIG.RL_L3_SPLASH_MULT * 100)}% splash damage to adjacent enemy structures.</p>`;
-        case 'AB':
-            return `<p class="info-perk"><b>Lv3 — Stealth sortie</b> · ${Math.round(GAME_CONFIG.AB_L3_STEALTH_CHANCE * 100)}% non-interceptable strike using ${GAME_CONFIG.AB_L3_STEALTH_MISSILES} missiles.</p>`;
-        case 'D':
-            return `<p class="info-perk"><b>Lv3 — Jamming</b> · Enemy RL, AB, Barracks, Militia &amp; AAS in range: +${Math.round((GAME_CONFIG.DRONE_L3_RECHARGE_DEBUFF_MULT - 1) * 100)}% fire interval (MF excluded).</p>`;
-        case 'SU': {
-            // Faction-unique doctrine string. opts.factionId is passed by the selection panel renderer.
-            const fid = opts.factionId ?? 0;
-            const sig = getFactionSignatureL3(fid);
-            const sn = getSpecialUnitName(fid);
-            return `<p class="info-perk"><b>Lv3 — ${sig.label}</b> · ${sn}: ${sig.desc}</p>`;
-        }
-        case 'MF':
-            return `<p class="info-perk"><b>Lv3 — Arsenal</b> · Adjacent friendly factories: +${Math.round((GAME_CONFIG.MF_L3_NEIGHBOR_PRODUCTION_MULT - 1) * 100)}% output. <b>MF3 itself</b>: +${Math.round(GAME_CONFIG.MF_L3_SELF_BONUS_PER_ADJACENT_MF * 100)}% output per adjacent friendly MF (cap +${Math.round(GAME_CONFIG.MF_L3_SELF_BONUS_CAP * 100)}%).</p>`;
-        case 'B':
-            return `<p class="info-perk"><b>Lv3 — Command</b> · In influence: allies +${Math.round((GAME_CONFIG.BARRACKS_L3_COMMAND_OUT_MULT - 1) * 100)}% damage dealt, −${Math.round((1 - GAME_CONFIG.BARRACKS_L3_COMMAND_IN_MULT) * 100)}% damage taken (non-stacking).</p>`;
-        case 'M':
-            return `<p class="info-perk"><b>Lv3 — Insurgency</b> · Militia HQ keeps Lv2 range &amp; damage; influence radius 1 (+$${UNIT_STATS.M.levels[2].goldPerTile}/tile/s). <b>Operates while contested</b> — fire, regen and influence project through enemy pressure.</p>`;
-        case 'AAS':
-            return `<p class="info-perk"><b>Lv3 — Iron Dome</b> · Deeper magazine (cap ${UNIT_STATS.AAS.levels[2].chargeCap}) and reliable salvo (×${UNIT_STATS.AAS.levels[2].missilesRecharged} intercepts per recharge). Saturation-defense.</p>`;
-        case 'DDG':
-            return `<p class="info-perk"><b>Lv3 — CEC Datalink</b> · +${Math.round((GAME_CONFIG.DDG3_CEC_DMG_MULT - 1) * 100)}% damage vs <b>enemy ships</b> when any friendly <b>navy</b> is within ${GAME_CONFIG.DDG3_CEC_RADIUS} hex.</p>`;
-        case 'AF':
-            return `<p class="info-perk"><b>Lv3 — Aegis BMD</b> · +${GAME_CONFIG.AF3_NAVY_ORIGIN_RANGE} intercept range vs naval-fired shots. Spotted shooters take +${Math.round((GAME_CONFIG.AF3_ILLUM_DMG_MULT - 1) * 100)}% damage from your DDG &amp; SSG.</p>`;
-        case 'SSG':
-            return `<p class="info-perk"><b>Lv3 — Bastion</b> · +${Math.round((GAME_CONFIG.SSG3_BASTION_DMG_MULT - 1) * 100)}% damage vs <b>enemy ships</b> with friendly navy adjacent. <b>${Math.round(GAME_CONFIG.SSG_L3_STEALTH_CHANCE * 100)}% of cruise missiles fire as stealth</b> (non-interceptable).</p>`;
-        case 'PT':
-            return `<p class="info-perk"><b>Lv3 — Free Trade &amp; Fleet Command</b> · Navy in influence: +${Math.round((GAME_CONFIG.PORT_L3_NAVY_DAMAGE_MULT - 1) * 100)}% damage, −${Math.round((1 - GAME_CONFIG.PORT_L3_NAVY_INTERVAL_MULT) * 100)}% fire interval. Port sea income +${Math.round(GAME_CONFIG.PORT_L3_TRADE_PER_OTHER_PORT * 100)}% per OTHER friendly Port (cap +${Math.round(GAME_CONFIG.PORT_L3_TRADE_CAP * 100)}%).</p>`;
-        case 'BUNK':
-            return `<p class="info-perk"><b>Lv3 — Hardened</b> · Takes ${Math.round((1 - GAME_CONFIG.BUNK_L3_TAKEN_MULT) * 100)}% less damage from all sources. No attack, no income — pure HP wall.</p>`;
-        case 'RC':
-            return `<p class="info-perk"><b>Lv3 — Aerial Surveillance</b> · Largest vision radius in the game (${UNIT_STATS.RC.levels[2].vision} hex). Spots stealth strikes, deep enemy movements, and ambushes before they land.</p>`;
-        case 'TH':
-            return `<p class="info-perk"><b>Lv3 — Trade Network</b> · +$${UNIT_STATS.TH.levels[2].tradeBase}/s base, +$${UNIT_STATS.TH.levels[2].tradePerGov} per other Gov, +$${UNIT_STATS.TH.levels[2].tradePerPort} per Port. Also <b>+${Math.round(UNIT_STATS.TH.levels[2].tradeGovBonus * 100)}% gold</b> to all your Govs (capped 20%).</p>`;
-        case 'EW':
-            return `<p class="info-perk"><b>Lv3 — Spoofing</b> · Friendly tiles in range take ${Math.round((1 - UNIT_STATS.EW.levels[2].ewDmgMult) * 100)}% less damage from interceptable missiles, and ${Math.round(UNIT_STATS.EW.levels[2].ewCancelChance * 100)}% of incoming missiles are fully spoofed (no damage).</p>`;
-        case 'CV':
-            return `<p class="info-perk"><b>Lv3 — Air Wing</b> · Volley adds one extra non-interceptable stealth sortie. Combined with the base ${UNIT_STATS.CV.levels[2].projectiles} interceptable sorties, an L3 Carrier launches ${UNIT_STATS.CV.levels[2].projectiles + 1} projectiles per shot.</p>`;
-        case 'ICBM':
-            return `<p class="info-perk"><b>Strategic Strike</b> · Global range. ${UNIT_STATS.ICBM.levels[0].damage} dmg warhead with ${Math.round(GAME_CONFIG.ICBM_SPLASH_MULT * 100)}% splash to all 6 adjacent hexes. Only Lv3 AAS / Lv3 AF can intercept.</p>`;
-        default: {
-            // Faction-unique units — generate a one-line perk summary from the L3 stat flags.
-            const fu = FACTION_UNIT_STATS[type];
-            if (!fu) return '';
-            const lv3 = fu.levels?.[2];
-            if (!lv3) return '';
-            const perk = factionUnitL3Description(fu, lv3);
-            return perk
-                ? `<p class="info-perk"><b>Lv3 — ${fu.name}</b> · ${perk}</p>`
-                : `<p class="info-perk"><b>Lv3 — ${fu.name}</b> · Faction-unique unit; see stats above.</p>`;
-        }
-    }
-}
-
-/** Build a short, human-readable L3 perk line from the unit's stat flags. Keep < 200 chars. */
-function factionUnitL3Description(fu, lv3) {
-    const bits = [];
-    if (lv3.treasuryGoldPctPerSec)
-        bits.push(`+${(lv3.treasuryGoldPctPerSec * 100).toFixed(1)}%/s of treasury (cap ${lv3.treasuryGoldCap}/s)`);
-    if (lv3.killRefundPct && lv3.killRefundRange)
-        bits.push(`+${Math.round(lv3.killRefundPct * 100)}% kill-refund within ${lv3.killRefundRange} hex`);
-    else if (lv3.killRefundPct) bits.push(`+${Math.round(lv3.killRefundPct * 100)}% kill-refund`);
-    if (lv3.flatGoldPerSec) bits.push(`+$${lv3.flatGoldPerSec}/s base`);
-    if (lv3.timeScaledGoldBase != null) bits.push(`gold scales with match time (cap ${lv3.timeScaledGoldCap}/s)`);
-    if (lv3.seaTileGoldRate)
-        bits.push(`+$${lv3.seaTileGoldRate}/sea tile in r${lv3.seaTileGoldRadius} (cap ${lv3.seaTileGoldCap}/s)`);
-    if (lv3.vaultCap) bits.push(`stores up to $${lv3.vaultCap} (lost on destruction)`);
-    if (lv3.repairAura) bits.push(`+${lv3.repairAura} HP/s repair aura in r${lv3.repairAuraRange}`);
-    if (lv3.drAura)
-        bits.push(`friendly structures in r${lv3.drAuraRange} take −${Math.round((1 - lv3.drAura) * 100)}% damage`);
-    if (lv3.mfCostDiscount)
-        bits.push(`adjacent friendly MF cost −${Math.round(lv3.mfCostDiscount * 100)}%, +15% rebate`);
-    if (lv3.mfRateBoost) bits.push(`adjacent friendly MF output +${Math.round(lv3.mfRateBoost * 100)}%`);
-    if (lv3.aasAuraRangeBonus || lv3.aasAuraCapBonus)
-        bits.push(`adjacent AAS: +${lv3.aasAuraRangeBonus || 0} range, +${lv3.aasAuraCapBonus || 0} cap`);
-    if (lv3.launcherRofBoost) bits.push(`adjacent launchers fire +${Math.round(lv3.launcherRofBoost * 100)}% faster`);
-    if (lv3.paintAura)
-        bits.push(
-            `paints target tile: friendly B in r${lv3.paintAura.radius} deal +${Math.round(lv3.paintAura.dmgBonus * 100)}% damage`
-        );
-    if (lv3.flagshipBuff)
-        bits.push(
-            `closest friendly MF: +${Math.round(lv3.flagshipBuff.hp * 100)}% HP, +${Math.round(lv3.flagshipBuff.output * 100)}% output`
-        );
-    if (lv3.pctHpDmg)
-        bits.push(`+${Math.round(lv3.pctHpDmg * 100)}% of target's HP as bonus damage (cap ${lv3.pctHpDmgCap || '∞'})`);
-    if (lv3.interceptable === false) bits.push(`projectile uninterceptable`);
-    if (lv3.chargeUpMs) bits.push(`requires ${(lv3.chargeUpMs / 1000) | 0}s warm-up after build`);
-    if (lv3.vsFortMult) bits.push(`×${lv3.vsFortMult} damage vs Gov/Barracks/Bunker/Port`);
-    if (lv3.vsSubMult) bits.push(`×${lv3.vsSubMult} damage vs submarines`);
-    if (lv3.pierceTargets) bits.push(`line-pierce: chains through ${lv3.pierceTargets} targets (−25%/pierce)`);
-    if (lv3.preStock) bits.push(`carries ${lv3.preStock} pre-stocked shots (no missile cost)`);
-    if (lv3.lifetimeShots) bits.push(`${lv3.lifetimeShots} lifetime intercepts (no reload)`);
-    if (lv3.reflectIntercept)
-        bits.push(
-            `${Math.round(lv3.reflectIntercept * 100)}% chance reflect intercept back at source (${Math.round(lv3.reflectDmgMult * 100)}% dmg)`
-        );
-    if (lv3.koralSpoof)
-        bits.push(`${Math.round(lv3.koralSpoof * 100)}% chance to redirect enemy missiles in r${lv3.range}`);
-    if (lv3.ballisticOnly)
-        bits.push(`anti-ballistic only (ignores EW jam); ${lv3.interceptsIcbm ? 'intercepts ICBM' : ''}`);
-    if (lv3.deathInterceptors) bits.push(`on death, splices ${lv3.deathInterceptors} enemy projectiles`);
-    if (lv3.firstShotBonusPct) bits.push(`first-shot of the match deals ×${1 + lv3.firstShotBonusPct} damage`);
-    if (lv3.buildingScaleDmg)
-        bits.push(
-            `+${Math.round(lv3.buildingScaleDmg * 100)}% damage per friendly building (cap +${Math.round(lv3.buildingScaleCap * 100)}%)`
-        );
-    if (lv3.goldPerShot)
-        bits.push(`each shot costs $${lv3.goldPerShot}; +1 damage per $500 held (cap +${lv3.treasuryDmgCap})`);
-    if (lv3.lowProfile) bits.push(`only targeted within ${lv3.lowProfileRevealRange} hex (low-profile)`);
-    if (lv3.adjacencyDmg)
-        bits.push(
-            `+${Math.round(lv3.adjacencyDmg * 100)}% dmg per adjacent friendly (max ${lv3.adjacencyMax})${lv3.adjAllyHaste ? `; allies +${Math.round(lv3.adjAllyHaste * 100)}% rate` : ''}`
-        );
-    if (lv3.dugInBonus)
-        bits.push(
-            `dug-in (≥${fu.levels[2].dugInMinFriendlyAdj || 2} friendly adj): +${Math.round(lv3.dugInBonus.hp * 100)}% HP, +${lv3.dugInBonus.range} range`
-        );
-    if (lv3.ambushDmgBonus)
-        bits.push(
-            `+${Math.round(lv3.ambushDmgBonus * 100)}% damage when re-firing after ${(lv3.ambushCooldownMs / 1000) | 0}s silence`
-        );
-    if (lv3.vengeanceDmgBonus)
-        bits.push(`+${Math.round(lv3.vengeanceDmgBonus * 100)}% damage if a friendly died nearby in last 8s`);
-    if (lv3.homeTerritoryBonus?.extraProj)
-        bits.push(`+${lv3.homeTerritoryBonus.extraProj} projectile when firing in own territory`);
-    if (lv3.stealthExtraProj) bits.push(`1 projectile per volley is stealth (uninterceptable)`);
-    if (lv3.martyrMissileMs)
-        bits.push(`below 50% HP, generates 1 free missile every ${(lv3.martyrMissileMs / 1000) | 0}s`);
-    if (lv3.regenSelf) bits.push(`self-regen +${lv3.regenSelf} HP/s`);
-    if (lv3.splashResist) bits.push(`−${Math.round(lv3.splashResist * 100)}% splash damage taken`);
-    if (lv3.killBonusGold && lv3.killBonusRange)
-        bits.push(`+$${lv3.killBonusGold} per enemy kill within ${lv3.killBonusRange} hex`);
-    if (lv3.interceptRefundGold) bits.push(`refunds $${lv3.interceptRefundGold} per intercept`);
-    if (lv3.afPierceChance)
-        bits.push(`${Math.round(lv3.afPierceChance * 100)}% chance projectile pierces first AF intercept`);
-    if (lv3.lakePatrolRegen) bits.push(`+${lv3.lakePatrolRegen} HP/s in home water; reveals stealth in r3`);
-    return bits.join(' · ');
-}
-
-/** One-line summary of a tier's stats for build tooltips (matches UNIT_STATS). */
-function summarizeLevelForTooltip(type, lv, factionId = null) {
-    const parts = [];
-    if (lv.hp != null) parts.push(`${lv.hp} HP`);
-    if (lv.range != null) parts.push(`rng ${lv.range}`);
-    if (lv.radius != null && type === 'B') parts.push(`cmd ${lv.radius}`);
-    if (lv.radius != null && type === 'G') parts.push(`inf rng ${lv.radius}`);
-    if (lv.radius != null && type === 'M') parts.push(`inf rng ${lv.radius}`);
-    if (lv.radius != null && type === 'PT') parts.push(`sea rng ${lv.radius}`);
-    if (lv.damage != null) parts.push(`dmg ${lv.damage}`);
-    if (lv.interval != null) parts.push(`${(lv.interval / 1000).toFixed(1)}s`);
-    if (lv.rechargeInterval != null) {
-        let s = `rech ${(lv.rechargeInterval / 1000).toFixed(1)}s`;
-        if (lv.missilesRecharged) s += ` ×${lv.missilesRecharged}`;
-        parts.push(s);
-    }
-    if (lv.produceInterval != null && lv.missilesProduced != null) {
-        parts.push(`${(lv.produceInterval / 1000).toFixed(1)}s +${lv.missilesProduced} msl`);
-    }
-    if (lv.influence != null && (type === 'G' || type === 'B' || type === 'PT')) parts.push(`inf ${lv.influence}`);
-    if (lv.goldPerTile != null) parts.push(type === 'G' ? 'gold: banded rings' : `+${lv.goldPerTile}/tile`);
-    if (lv.seaGoldPerTile != null) parts.push(`+${lv.seaGoldPerTile}/sea-tile`);
-    if (lv.chargeCap) parts.push(`cap ${lv.chargeCap}`);
-    if (lv.missilesPerShot != null && lv.missilesPerShot > 1) parts.push(`×${lv.missilesPerShot} msl`);
-    if (lv.projectiles != null && lv.projectiles > 1) parts.push(`×${lv.projectiles} proj`);
-    if (lv.splash) {
-        parts.push(
-            `splash ${Math.round(GAME_CONFIG.RL_L3_SPLASH_CHANCE * 100)}% → ${Math.round(GAME_CONFIG.RL_L3_SPLASH_MULT * 100)}% adj`
-        );
-    }
-    if (lv.jamming)
-        parts.push(`jam −${Math.round((GAME_CONFIG.DRONE_L3_RECHARGE_DEBUFF_MULT - 1) * 100)}% enemy recharge`);
-    if (lv.signatureJam) {
-        const sig = factionId != null ? getFactionSignatureL3(factionId) : null;
-        parts.push(sig ? `doctrine: ${sig.label}` : 'faction-unique doctrine');
-    }
-    if (lv.cec) parts.push(`CEC vs ships (+${Math.round((GAME_CONFIG.DDG3_CEC_DMG_MULT - 1) * 100)}%)`);
-    if (lv.illuminator) parts.push('Aegis BMD + spot');
-    if (lv.bastion) parts.push(`+stealth cruise (${Math.round(GAME_CONFIG.SSG_L3_STEALTH_CHANCE * 100)}%)`);
-    if (lv.navyAura) parts.push('navy aura + free trade');
-    if (lv.displayName) parts.unshift(lv.displayName);
-    return parts.join(' · ');
 }
 
 function showBuildTooltip(btn) {
     const type = btn.dataset.type;
-    const def = UNIT_STATS[type];
-    if (!def) return;
-    const l1 = def.levels[0];
-
-    const localFactionId = game?.players?.[0]?.factionId ?? 0;
-    const headerName = type === 'SU' ? getSpecialUnitName(localFactionId) : def.name;
-    let html = `<h4>${headerName.toUpperCase()}</h4>`;
-    const stats = [
-        l1.hp && ['HP', l1.hp],
-        l1.range && ['Atk Range', l1.range],
-        l1.damage && ['Damage', l1.damage],
-        l1.damage && l1.interval && ['DPS', (l1.damage / (l1.interval / 1000)).toFixed(1)],
-        l1.vision && ['Vision', l1.vision],
-        l1.interval && ['Interval', `${(l1.interval / 1000).toFixed(0)}s`],
-        l1.influence && ['Influence', l1.influence],
-        l1.radius && ['Inf. Range', l1.radius],
-        l1.projectiles && l1.projectiles > 1 && ['Projectiles', l1.projectiles],
-        l1.missilesPerShot && ['Missiles/shot', l1.missilesPerShot],
-        l1.interceptable != null && ['Interceptable', l1.interceptable ? 'Yes' : 'No'],
-        l1.missilesProduced && ['Produces', `${l1.missilesProduced}/cycle`],
-        l1.produceInterval && ['Cycle', `${(l1.produceInterval / 1000).toFixed(1)}s`],
-        l1.rechargeInterval && [
-            'Recharge',
-            `${(l1.rechargeInterval / 1000).toFixed(0)}s (×${l1.missilesRecharged || 1})`,
-        ],
-        l1.chargeCap && ['Capacity', l1.chargeCap],
-    ].filter(Boolean);
-
-    html += `<div class="tt-stat"><span class="tt-label">Cost</span><span class="tt-val">$${l1.cost}</span></div>`;
-    stats.forEach(([label, val]) => {
-        html += `<div class="tt-stat"><span class="tt-label">${label}</span><span class="tt-val">${val}</span></div>`;
-    });
-
-    if (type === 'G' && def.levels.length >= 3) {
-        html += `<div class="tt-stat"><span class="tt-label">Gold</span><span class="tt-val">Banded by r from Gov; disk $/s ≈ Lv1–3 as before</span></div>`;
-    } else if (l1.goldPerTile) {
-        html += `<div class="tt-stat"><span class="tt-label">Gold/tile</span><span class="tt-val">+${l1.goldPerTile}/s</span></div>`;
-    }
-
-    if (def.levels.length > 1) {
-        html += '<div class="tt-upgrade">';
-        for (let i = 1; i < def.levels.length; i++) {
-            const lv = def.levels[i];
-            const discCost = Math.floor(lv.cost * GAME_CONFIG.UPGRADE_COST_MULT);
-            const sum = summarizeLevelForTooltip(type, lv, type === 'SU' ? localFactionId : null);
-            html += `<div class="tt-tier">Lv${i + 1}: <b>$${discCost}</b> <span class="tt-list">(list $${lv.cost})</span> — ${sum}</div>`;
-        }
-        html += '</div>';
-        html += `<div class="tt-upgrade dim">Upgrade price is −${Math.round((1 - GAME_CONFIG.UPGRADE_COST_MULT) * 100)}% vs that tier's list cost; stats become that tier's values.</div>`;
-    }
-
-    if (type === 'B') {
-        html += `<div class="tt-upgrade dim">Lv3: +${Math.round((GAME_CONFIG.BARRACKS_L3_COMMAND_OUT_MULT - 1) * 100)}% ally damage & −${Math.round((1 - GAME_CONFIG.BARRACKS_L3_COMMAND_IN_MULT) * 100)}% damage taken in influence (non-stacking)</div>`;
-    }
-
-    if (type === 'G') {
-        html += `<div class="tt-upgrade dim">Lv3 "Capitol": +${Math.round((GAME_CONFIG.GOV_L3_GOLD_AURA_MULT - 1) * 100)}% gold AND friendly structures regenerate ×${GAME_CONFIG.GOV_L3_REGEN_AURA_MULT} HP/s on tiles within its influence (non-stacking).</div>`;
-    }
-
-    if (type === 'RL') {
-        html += `<div class="tt-upgrade dim">Lv3: 2 missiles per shot; ${Math.round(GAME_CONFIG.RL_L3_SPLASH_CHANCE * 100)}% chance to splash ${Math.round(GAME_CONFIG.RL_L3_SPLASH_MULT * 100)}% damage to adjacent enemy structures</div>`;
-    }
-
-    if (type === 'AAS') {
-        const aas3 = def.levels[2];
-        html += `<div class="tt-upgrade dim">Lv3 "Iron Dome": ×${aas3.missilesRecharged} intercepts per recharge, magazine cap ${aas3.chargeCap}. Reliable saturation-defense.</div>`;
-    }
-
-    if (type === 'AB') {
-        html += `<div class="tt-upgrade dim">Lv3: ${Math.round(GAME_CONFIG.AB_L3_STEALTH_CHANCE * 100)}% stealth strike (${GAME_CONFIG.AB_L3_STEALTH_MISSILES} missiles, cannot be intercepted)</div>`;
-    }
-
-    if (type === 'D') {
-        html += `<div class="tt-upgrade dim">Lv3: jamming — enemy military &amp; AA in range fire ${Math.round((GAME_CONFIG.DRONE_L3_RECHARGE_DEBUFF_MULT - 1) * 100)}% slower (MF excluded)</div>`;
-    }
-
-    if (type === 'MF') {
-        html += `<div class="tt-upgrade dim">Lv3 "Arsenal": +${Math.round((GAME_CONFIG.MF_L3_NEIGHBOR_PRODUCTION_MULT - 1) * 100)}% to adjacent friendly factories. MF3 itself: +${Math.round(GAME_CONFIG.MF_L3_SELF_BONUS_PER_ADJACENT_MF * 100)}% per adjacent MF (cap +${Math.round(GAME_CONFIG.MF_L3_SELF_BONUS_CAP * 100)}%). Cluster for huge output.</div>`;
-    }
-
-    if (type === 'M') {
-        html += `<div class="tt-upgrade">Max: ${GAME_CONFIG.MILITIA_BASE_CAP} + ${GAME_CONFIG.MILITIA_PER_EXTRA_GOV} per Gov beyond your first</div>`;
-        const m3 = def.levels[2];
-        html += `<div class="tt-upgrade dim">Lv3 "Insurgency": <b>${m3.displayName || 'Militia HQ'}</b> — influence radius ${m3.radius ?? 1}, +$${m3.goldPerTile ?? 0.3}/tile/s. <b>Operates while contested</b>: fires, regens, and projects influence through enemy pressure.</div>`;
-    }
-
-    if (type === 'DDG') {
-        html += `<div class="tt-upgrade dim">Lv3 "CEC Datalink": +${Math.round((GAME_CONFIG.DDG3_CEC_DMG_MULT - 1) * 100)}% vs enemy ships when any friendly navy within ${GAME_CONFIG.DDG3_CEC_RADIUS} hex.</div>`;
-    }
-
-    if (type === 'AF') {
-        html += `<div class="tt-upgrade dim">Lv3 "Aegis BMD": +${GAME_CONFIG.AF3_NAVY_ORIGIN_RANGE} intercept range vs naval shots. Spotted shooters take +${Math.round((GAME_CONFIG.AF3_ILLUM_DMG_MULT - 1) * 100)}% damage from your DDG/SSG.</div>`;
-    }
-
-    if (type === 'SSG') {
-        html += `<div class="tt-upgrade dim">Lv3 "Bastion": +${Math.round((GAME_CONFIG.SSG3_BASTION_DMG_MULT - 1) * 100)}% vs enemy ships with friendly navy adjacent. ${Math.round(GAME_CONFIG.SSG_L3_STEALTH_CHANCE * 100)}% of cruise missiles fire stealth (uninterceptable).</div>`;
-    }
-
-    if (type === 'PT') {
-        html += `<div class="tt-upgrade dim">Lv3 "Free Trade": navy in influence +${Math.round((GAME_CONFIG.PORT_L3_NAVY_DAMAGE_MULT - 1) * 100)}% damage and −${Math.round((1 - GAME_CONFIG.PORT_L3_NAVY_INTERVAL_MULT) * 100)}% fire interval. Sea income +${Math.round(GAME_CONFIG.PORT_L3_TRADE_PER_OTHER_PORT * 100)}% per OTHER friendly Port (cap +${Math.round(GAME_CONFIG.PORT_L3_TRADE_CAP * 100)}%).</div>`;
-    }
-
-    if (type === 'SU') {
-        const sig = getFactionSignatureL3(localFactionId);
-        const sn = getSpecialUnitName(localFactionId);
-        html += `<div class="tt-upgrade dim">Lv3 — <b>${sig.label}</b> · ${sn}: ${sig.desc}</div>`;
-    }
-
-    if (type === 'BUNK') {
-        html += `<div class="tt-upgrade dim">No attack, no influence, no income. Pure HP wall — anchor chokepoints. Lv3 "Hardened": takes ${Math.round((1 - GAME_CONFIG.BUNK_L3_TAKEN_MULT) * 100)}% less damage.</div>`;
-    }
-
-    if (type === 'RC') {
-        html += `<div class="tt-upgrade dim">Fog breaker. Cheap, fragile. Largest vision-per-cost in the game. No attack, no income. Critical counter-play to stealth (AB3) and ambush.</div>`;
-    }
-
-    if (type === 'TH') {
-        const l1 = def.levels[0];
-        html += `<div class="tt-upgrade dim">Pays $${l1.tradeBase}/s base + $${l1.tradePerGov} per OTHER friendly Gov on the map (network income, no range). Lv3 also pays per Port and buffs all your Govs.</div>`;
-    }
-
-    if (type === 'EW') {
-        const l1 = def.levels[0];
-        html += `<div class="tt-upgrade dim">Soft-kill defense. Friendly tiles in range ${l1.range} hex take ${Math.round((1 - l1.ewDmgMult) * 100)}% less damage from interceptable missiles. Non-stacking (best aura wins). Distinct from AAS/AF physical intercept.</div>`;
-    }
-
-    if (type === 'CV') {
-        html += `<div class="tt-upgrade dim">Naval air-projection. Built on owned water. Long range, multi-sortie volleys, missile-consuming. Lv3 "Air Wing": +1 stealth sortie per volley.</div>`;
-    }
-
-    if (type === 'ICBM') {
-        const l = def.levels[0];
-        html += `<div class="tt-upgrade dim">Strategic finisher. Global range, ${(l.interval / 1000) | 0}s recharge, ${l.missilesPerShot} missiles per launch. ${l.damage} dmg with ${Math.round(GAME_CONFIG.ICBM_SPLASH_MULT * 100)}% splash to all adjacent hexes. ONLY Lv3 AAS / Lv3 AF can intercept — lesser interceptors cannot reach.</div>`;
-    }
-
+    if (!UNIT_STATS[type] || !game || !btn.matches(':hover')) return;
+    const fi = game.players[0].factionId;
+    const { role, why, where, third } = notes(type, fi);
+    const html = `<small>${role} · $${UNIT_STATS[type].levels[0].cost}</small><h4>${unitName(type, fi)}</h4><p>${why}</p>
+ <p><b>Where</b> ${placement(type)}. ${where}</p>
+ <p class="unit-facts">${unitFacts(type, 0, fi)}</p><p><b>Level 3</b> ${third}</p>`;
     buildTooltip.innerHTML = html;
     buildTooltip.classList.remove('hidden');
     const rect = btn.getBoundingClientRect();
@@ -2264,7 +1959,8 @@ function selectTile(tile) {
             const inRange = live && Hex.distance(tile, live) <= stats.range;
             targetLine = `<p class="target-line">Target: (${tgt.q}, ${tgt.r}) ${inRange ? '' : '<span class="oor">OUT OF RANGE</span>'}</p>`;
         } else {
-            targetLine = `<p class="target-line">Target: <span class="auto">AUTO</span></p>`;
+            const next = game.autoTarget(tile, stats.range);
+            targetLine = `<p class="target-line">Auto · ${next ? unitName(next.structure.type, game.players[next.owner - 1].factionId) + ' (' + next.q + ', ' + next.r + ')' : 'Waiting for an open target'}</p>`;
         }
     }
 
@@ -2286,14 +1982,16 @@ function selectTile(tile) {
             statRows.push(infoStatRow('Gold/tile', `+${stats.goldPerTile}/s`));
         }
     }
-    if (stats.range != null) statRows.push(infoStatRow('Atk range', String(stats.range)));
-    if (stats.damage != null) statRows.push(infoStatRow('Damage / hit', String(stats.damage)));
+    if (game.displayRange(tile)) statRows.push(infoStatRow('Range', String(game.displayRange(tile))));
+    if (tile.structure.progress != null) statRows.push(infoStatRow('Special', tile.structure.progress + ' / 100'));
+    if (stats.damage) statRows.push(infoStatRow('Base hit', String(+stats.damage.toFixed(1))));
     const dps = computeStructureDps(stats);
-    if (dps != null) statRows.push(infoStatRow('DPS (max HP)', dps.toFixed(1)));
+    if (dps != null) statRows.push(infoStatRow('Base DPS', dps.toFixed(1)));
     if (stats.missilesPerShot > 0) {
         statRows.push(infoStatRow('Missiles / shot', String(stats.missilesPerShot)));
     }
-    if (stats.projectiles > 1) statRows.push(infoStatRow('Projectiles / volley', String(stats.projectiles)));
+    if (stats.projectiles > 1)
+        statRows.push(infoStatRow('Projectiles / volley', String(stats.projectiles + (stats.airWing ? 1 : 0))));
     if (
         effectiveRadius != null &&
         (stype === 'G' || stype === 'B' || stype === 'PT' || (stype === 'M' && stats.radius))
@@ -2311,11 +2009,26 @@ function selectTile(tile) {
     }
     if (stats.influence) statRows.push(infoStatRow('Influence', String(stats.influence)));
     if (stats.seaGoldPerTile) statRows.push(infoStatRow('Gold / sea-tile', `+$${stats.seaGoldPerTile}/s`));
-    if (stats.vision) statRows.push(infoStatRow('Vision', String(stats.vision)));
-    if (stats.interval) statRows.push(infoStatRow('Fire interval', `${(stats.interval / 1000).toFixed(1)}s`));
-    else if (stats.rechargeInterval) {
+    if (stats.vision)
         statRows.push(
-            infoStatRow('Recharge', `${(stats.rechargeInterval / 1000).toFixed(1)}s ×${stats.missilesRecharged || 1}`)
+            infoStatRow(
+                'Vision',
+                String(
+                    stats.vision +
+                        (stype === 'SU' && levelIdx === 2 && game.players[tile.owner - 1].factionId === 4 ? 3 : 0)
+                )
+            )
+        );
+    if (stats.interval)
+        statRows.push(
+            infoStatRow('Cycle', ((stats.interval * (isOwn ? game.effFor(tile) : 1)) / 1000).toFixed(1) + 's')
+        );
+    else if (stats.rechargeInterval && !stats.lifetimeShots) {
+        statRows.push(
+            infoStatRow(
+                'Recharge',
+                `${((stats.rechargeInterval * (isOwn ? game.effFor(tile) : 1)) / 1000).toFixed(1)}s ×${stats.missilesRecharged || 1}`
+            )
         );
     } else if (stats.produceInterval && stype === 'MF') {
         const batch = game.factoryBatch(tile);
@@ -2336,7 +2049,7 @@ function selectTile(tile) {
             )
         );
     if (stats.chargeCap) {
-        statRows.push(infoStatRow('Charges', `${tile.structure.charge || 0} / ${stats.chargeCap || 10}`));
+        statRows.push(infoStatRow('Charges', `${tile.structure.charge || 0} / ${game.chargeCapacity(tile)}`));
     }
 
     const supplyLine =
@@ -2358,14 +2071,22 @@ function selectTile(tile) {
         if (fo && !game.campaign) {
             const f = getFaction(fo.factionId);
             const l = f.leaders[fo.leaderIdx] || f.leaders[0];
-            facPlayerLine = `<p class="hint dim">${f.code} — ${l.name} · <span title="Nation + leader modifiers apply to this player">${f.specialName} signature</span></p>`;
+            facPlayerLine = `<p class="hint dim">${flag(fo.factionId)}${l.name}${stype === 'SU' ? ' · Signature' : ''}</p>`;
         }
     }
 
     const owner = game.players[tile.owner - 1];
-    const perk = structureL3PerkHtml(stype, levelIdx, { factionId: owner?.factionId ?? 0 });
+    const fi = owner?.factionId ?? 0;
+    const desc = notes(stype, fi);
+    const active =
+        (stype === 'SU' || levelIdx === 2) && pairing(stype, fi) && isOwn
+            ? game.formationActive(tile)
+                ? '✓ Position bonus active'
+                : 'Position bonus inactive'
+            : '';
+    const perk = `<p class="info-perk">${desc.why} ${desc.where}</p><p class="info-perk"><b>Level 3</b> ${desc.third}</p>${active ? '<p class="supply-line">' + active + '</p>' : ''}`;
     const govRingHtml = stype === 'G' && !govWarmupBlock ? govGoldBandLinesHtml(levelIdx) : '';
-    const titleName = (tile.structure.displayName || stats.displayName || UNIT_STATS[stype].name).toUpperCase();
+    const titleName = (tile.structure.displayName || stats.displayName || unitName(stype, fi)).toUpperCase();
     infoContent.innerHTML = `
         <h4>${titleName} · LVL ${levelIdx + 1}</h4>
         <p class="info-owner">Owner: ${escapeXml(game.players[tile.owner - 1]?.name || 'P' + tile.owner)}</p>
@@ -3176,7 +2897,7 @@ function refreshScoreboard() {
                 `<div class="sb-row ${r.alive ? '' : 'dead'}" data-pid="${r.id}">` +
                 `<div class="sb-line1">` +
                 `<span class="sb-dot" style="background:${r.color}"></span>` +
-                `<div class="sb-identity"><span class="sb-name">${escapeXml(r.name)}</span>${r.stance}</div>` +
+                `<div class="sb-identity"><span class="sb-name">${game.campaign ? '' : flag(game.players[r.id - 1].factionId)}${escapeXml(r.name)}</span>${r.stance}</div>` +
                 `<div class="sb-metrics">${r.metrics}</div>` +
                 `</div>` +
                 `<div class="sb-line2">${escapeXml(r.detail)}</div>` +
@@ -3306,7 +3027,7 @@ function loop(time) {
         if (game.selectedTile && !infoPanel.classList.contains('hidden') && time - lastInfoRefresh > 250) {
             const t = game.selectedTile;
             const hash = t.structure
-                ? `${t.owner}|${t.contested ? 1 : 0}|${t.structure.type}|${t.structure.level}|${Math.round(t.hp)}|${t.maxHp}|${t.structure.target ? t.structure.target.q + ',' + t.structure.target.r : '-'}|${t.structure.charge ?? ''}|${t.structure.productionRemainder ?? t.structure._vaultStored ?? t.structure._preStockUsed ?? ''}|${t.structure.displayName || ''}`
+                ? `${t.owner}|${t.contested ? 1 : 0}|${t.structure.type}|${t.structure.level}|${Math.round(t.hp)}|${t.maxHp}|${t.structure.target ? t.structure.target.q + ',' + t.structure.target.r : '-'}|${t.structure.charge ?? ''}|${t.structure.productionRemainder ?? t.structure._vaultStored ?? t.structure._preStockUsed ?? ''}|${t.structure.displayName || ''}|${t.structure.progress}|${Math.floor(game.gameTime / 1000)}`
                 : `${t.owner}|${t.contested ? 1 : 0}|empty`;
             if (hash !== _lastInfoHash) {
                 selectTile(t);
@@ -3332,14 +3053,8 @@ function refreshHomeFactionBrief() {
     const li = Math.max(0, Math.min(2, parseInt(ls.value, 10) || 0));
     const f = FACTIONS[fi] || FACTIONS[0];
     const L = f.leaders[li] || f.leaders[0];
-    const banner = FACTION_BANNERS[fi] || FACTION_BANNERS[0];
-
-    const hdr = document.getElementById('fb-header');
-    if (hdr) {
-        hdr.style.setProperty('--fb-accent', banner.accent);
-    }
     const fl = document.getElementById('fb-flag');
-    if (fl) fl.innerHTML = unitMark('SU');
+    if (fl) fl.innerHTML = flag(fi);
     const fline = document.getElementById('fb-faction-line');
     if (fline) fline.textContent = `${f.name} · ${f.code}`;
     const sub = document.getElementById('fb-subline');
@@ -3354,25 +3069,27 @@ function refreshHomeFactionBrief() {
             ulN.appendChild(li0);
         }
     }
-    const ulL = document.getElementById('fb-leader');
-    if (ulL) {
-        ulL.innerHTML = '';
-        for (const line of fi === 0 && li === 0 ? [] : describeModsList(L.mods || {})) {
-            const li0 = document.createElement('li');
-            li0.textContent = line;
-            ulL.appendChild(li0);
-        }
-    }
     const lore = document.getElementById('fb-leader-lore');
     if (lore) {
         lore.textContent = getLeaderPerkText(fi, li);
     }
     const su = document.getElementById('fb-special');
     if (su) {
-        su.textContent = getSpecialUnitBlurb(f);
+        su.innerHTML = `<b>${f.specialName}</b> · ${pairing('SU', fi)}<br>Level 3 · ${f.signatureL3.desc}`;
     }
-    const portrait = document.getElementById('fb-portrait');
-    if (portrait) portrait.innerHTML = leaderInsignia(fi, li);
+    const holder = document.getElementById('fb-portrait');
+    holder.innerHTML = f.leaders
+        .map(
+            (l, i) =>
+                `<button type="button" aria-label="Select ${l.name}" title="${l.name}" data-leader="${i}" aria-pressed="${i === li}">${portrait(fi, i)}</button>`
+        )
+        .join('');
+    for (const button of holder.querySelectorAll('button'))
+        button.onclick = () => {
+            ls.value = button.dataset.leader;
+            ls.dispatchEvent(new Event('change'));
+            holder.querySelector('[aria-pressed=true]').focus({ preventScroll: true });
+        };
     const lname = document.getElementById('fb-lname');
     if (lname) {
         lname.textContent = L.name;

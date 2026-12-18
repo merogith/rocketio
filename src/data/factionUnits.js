@@ -26,15 +26,15 @@ export const FACTION_UNIT_STATS = {
     // ─── USA ──────────────────────────────────────────────────────────────
     USA_ECO: { name: 'Wall Street Exchange', icon: '💹', factionCode: 'USA', category: 'eco',
         levels: [
-            { id: 'USA_ECO1', hp: 260, cost: 900,  vision: 5, treasuryGoldPctPerSec: 0.0035, treasuryGoldCap: 1.2, killRefundPct: 0.04, killRefundRange: 10 },
-            { id: 'USA_ECO2', hp: 640, cost: 1450, vision: 6, treasuryGoldPctPerSec: 0.0045, treasuryGoldCap: 1.7, killRefundPct: 0.06, killRefundRange: 11 },
-            { id: 'USA_ECO3', hp: 1450,cost: 2300, vision: 7, treasuryGoldPctPerSec: 0.005,  treasuryGoldCap: 2.2, killRefundPct: 0.08, killRefundRange: 12, l3Perk: '+0.5%/s of treasury (cap 2.2 g/s) and 8% kill-refund within 12 tiles.' }
+            { id: 'USA_ECO1', hp: 260, cost: 900,  vision: 5, treasuryGoldPctPerSec: 0.0035, treasuryGoldCap: 4.5, killRefundPct: 0.04, killRefundRange: 10 },
+            { id: 'USA_ECO2', hp: 640, cost: 1450, vision: 6, treasuryGoldPctPerSec: 0.0045, treasuryGoldCap: 7, killRefundPct: 0.06, killRefundRange: 11 },
+            { id: 'USA_ECO3', hp: 1450,cost: 2300, vision: 7, treasuryGoldPctPerSec: 0.005,  treasuryGoldCap: 10, killRefundPct: 0.08, killRefundRange: 12 }
         ] },
     USA_DEF: { name: 'Patriot Control Desk', icon: '📡', factionCode: 'USA', category: 'def',
         levels: [
             { id: 'USA_DEF1', hp: 90,  cost: 250, vision: 8,  aasAuraRange: 6,  aasAuraRangeBonus: 1, aasAuraCapBonus: 1 },
             { id: 'USA_DEF2', hp: 200, cost: 400, vision: 9,  aasAuraRange: 8,  aasAuraRangeBonus: 2, aasAuraCapBonus: 2 },
-            { id: 'USA_DEF3', hp: 360, cost: 600, vision: 10, aasAuraRange: 10, aasAuraRangeBonus: 2, aasAuraCapBonus: 1, ignoreEwOnCuedAas: true }
+            { id: 'USA_DEF3', hp: 360, cost: 600, vision: 10, aasAuraRange: 10, aasAuraRangeBonus: 2, aasAuraCapBonus: 2, ignoreEwOnCuedAas: true }
         ] },
     USA_OFF: { name: 'Joint Signal Cell', icon: '🎯', factionCode: 'USA', category: 'off',
         levels: [
@@ -44,9 +44,9 @@ export const FACTION_UNIT_STATS = {
         ] },
     USA_GND: { name: 'Stryker BCT', icon: '🛻', factionCode: 'USA', category: 'gnd',
         levels: [
-            { id: 'USA_GND1', hp: 90,  cost: 300, vision: 7, range: 7, interval: 5000, damage: 0, projectiles: 0, paintAura: { rangeBonus: 0.35, dmgBonus: 0.20, radius: 6 } },
-            { id: 'USA_GND2', hp: 180, cost: 480, vision: 8, range: 8, interval: 4400, damage: 0, projectiles: 0, paintAura: { rangeBonus: 0.45, dmgBonus: 0.25, radius: 7 } },
-            { id: 'USA_GND3', hp: 320, cost: 760, vision: 9, range: 9, interval: 3600, damage: 0, projectiles: 0, paintAura: { rangeBonus: 0.55, dmgBonus: 0.30, radius: 8 } }
+            { id: 'USA_GND1', hp: 90,  cost: 300, vision: 7, range: 7, interval: 5000, damage: 0, projectiles: 0, paintAura: { rangeBonus: 0.15, dmgBonus: 0.20, radius: 6 } },
+            { id: 'USA_GND2', hp: 180, cost: 480, vision: 8, range: 8, interval: 4400, damage: 0, projectiles: 0, paintAura: { rangeBonus: 0.20, dmgBonus: 0.25, radius: 7 } },
+            { id: 'USA_GND3', hp: 320, cost: 760, vision: 9, range: 9, interval: 3600, damage: 0, projectiles: 0, paintAura: { rangeBonus: 0.25, dmgBonus: 0.30, radius: 8 } }
         ] },
     USA_NAV: { name: 'Zumwalt Railgun DDG', icon: '🚢', factionCode: 'USA', category: 'nav',
         levels: [
@@ -90,15 +90,15 @@ export const FACTION_UNIT_STATS = {
     // ─── CHINA ────────────────────────────────────────────────────────────
     CHN_ECO: { name: 'Five-Year Plan Combine', icon: '🏗️', factionCode: 'CHN', category: 'eco',
         levels: [
-            { id: 'CHN_ECO1', hp: 230,  cost: 500,  vision: 5, mfCostDiscount: 0.04, mfCostDiscountRadius: 4 },
-            { id: 'CHN_ECO2', hp: 560,  cost: 800,  vision: 6, mfCostDiscount: 0.07, mfCostDiscountRadius: 5 },
-            { id: 'CHN_ECO3', hp: 1280, cost: 1250, vision: 7, mfCostDiscount: 0.11, mfCostDiscountRadius: 6 }
+            { id: 'CHN_ECO1', hp: 230,  cost: 500,  vision: 5, flatGoldPerSec: 1.35, mfCostDiscount: 0.04, mfCostDiscountRadius: 4 },
+            { id: 'CHN_ECO2', hp: 560,  cost: 800,  vision: 6, flatGoldPerSec: 2.25, mfCostDiscount: 0.07, mfCostDiscountRadius: 5 },
+            { id: 'CHN_ECO3', hp: 1280, cost: 1250, vision: 7, flatGoldPerSec: 4, mfCostDiscount: 0.11, mfCostDiscountRadius: 6 }
         ] },
     CHN_DEF: { name: 'HQ-9 Magazine Park', icon: '🎯', factionCode: 'CHN', category: 'def',
         levels: [
-            { id: 'CHN_DEF1', hp: 220, cost: 300, vision: 5, launcherRofBoost: 0.25, launcherRofRadius: 1, range: 6 },
-            { id: 'CHN_DEF2', hp: 460, cost: 475, vision: 6, launcherRofBoost: 0.35, launcherRofRadius: 1, range: 7 },
-            { id: 'CHN_DEF3', hp: 880, cost: 700, vision: 7, launcherRofBoost: 0.50, launcherRofRadius: 1, range: 8 }
+            { id: 'CHN_DEF1', hp: 220, cost: 300, vision: 5, launcherRofBoost: 0.2, launcherRofRadius: 1, range: 6 },
+            { id: 'CHN_DEF2', hp: 460, cost: 475, vision: 6, launcherRofBoost: 0.3, launcherRofRadius: 1, range: 7 },
+            { id: 'CHN_DEF3', hp: 880, cost: 700, vision: 7, launcherRofBoost: 0.40, launcherRofRadius: 1, range: 8 }
         ] },
     CHN_OFF: { name: 'DF-17 Glide Pad', icon: '🛸', factionCode: 'CHN', category: 'off',
         levels: [
@@ -154,9 +154,9 @@ export const FACTION_UNIT_STATS = {
     // ─── TÜRKIYE ──────────────────────────────────────────────────────────
     TUR_ECO: { name: 'Bayraktar Drone Yard', icon: '🛩️', factionCode: 'TUR', category: 'eco',
         levels: [
-            { id: 'TUR_ECO1', hp: 180, cost: 400, vision: 8,  flatGoldPerSec: 0.45 },
-            { id: 'TUR_ECO2', hp: 380, cost: 600, vision: 10, flatGoldPerSec: 0.85 },
-            { id: 'TUR_ECO3', hp: 760, cost: 850, vision: 13, flatGoldPerSec: 1.30 }
+            { id: 'TUR_ECO1', hp: 180, cost: 400, vision: 8,  flatGoldPerSec: 2.2 },
+            { id: 'TUR_ECO2', hp: 380, cost: 600, vision: 10, flatGoldPerSec: 3.8 },
+            { id: 'TUR_ECO3', hp: 760, cost: 850, vision: 13, flatGoldPerSec: 5.6 }
         ] },
     TUR_DEF: { name: 'KORAL EW Spoofer', icon: '📡', factionCode: 'TUR', category: 'def',
         levels: [
@@ -186,9 +186,9 @@ export const FACTION_UNIT_STATS = {
     // ─── IRAN ─────────────────────────────────────────────────────────────
     IRN_ECO: { name: 'Sanctions Bazaar', icon: '🛍️', factionCode: 'IRN', category: 'eco',
         levels: [
-            { id: 'IRN_ECO1', hp: 200,  cost: 600,  vision: 5, goldLumpOnBuild: 250, flatGoldPerSec: 0.15 },
-            { id: 'IRN_ECO2', hp: 460,  cost: 950,  vision: 6, goldLumpOnBuild: 450, flatGoldPerSec: 0.15 },
-            { id: 'IRN_ECO3', hp: 1050, cost: 1450, vision: 7, goldLumpOnBuild: 700, flatGoldPerSec: 0.15, martyrMissileMs: 20000 }
+            { id: 'IRN_ECO1', hp: 200,  cost: 600,  vision: 5, goldLumpOnBuild: 250, flatGoldPerSec: 1.6 },
+            { id: 'IRN_ECO2', hp: 460,  cost: 950,  vision: 6, goldLumpOnBuild: 450, flatGoldPerSec: 2.4 },
+            { id: 'IRN_ECO3', hp: 1050, cost: 1450, vision: 7, goldLumpOnBuild: 700, flatGoldPerSec: 4, martyrMissileMs: 20000 }
         ] },
     IRN_DEF: { name: 'Bavar-373 Sanctum', icon: '🪐', factionCode: 'IRN', category: 'def',
         levels: [
@@ -218,9 +218,9 @@ export const FACTION_UNIT_STATS = {
     // ─── FINLAND ──────────────────────────────────────────────────────────
     FIN_ECO: { name: 'Sisu Reserve Depot', icon: '🪵', factionCode: 'FIN', category: 'eco',
         levels: [
-            { id: 'FIN_ECO1', hp: 350,  cost: 550,  vision: 5, timeScaledGoldBase: 0.2, timeScaledGoldPerMin: 0.01, timeScaledGoldCap: 1.6 },
-            { id: 'FIN_ECO2', hp: 820,  cost: 900,  vision: 6, timeScaledGoldBase: 0.2, timeScaledGoldPerMin: 0.01, timeScaledGoldCap: 2.0 },
-            { id: 'FIN_ECO3', hp: 1900, cost: 1400, vision: 7, timeScaledGoldBase: 0.2, timeScaledGoldPerMin: 0.01, timeScaledGoldCap: 2.5 }
+            { id: 'FIN_ECO1', hp: 350,  cost: 550,  vision: 5, timeScaledGoldBase: 2.2, timeScaledGoldPerMin: 0.55, timeScaledGoldCap: 4 },
+            { id: 'FIN_ECO2', hp: 820,  cost: 900,  vision: 6, timeScaledGoldBase: 3.6, timeScaledGoldPerMin: 0.8, timeScaledGoldCap: 6.5 },
+            { id: 'FIN_ECO3', hp: 1900, cost: 1400, vision: 7, timeScaledGoldBase: 5.5, timeScaledGoldPerMin: 1.1, timeScaledGoldCap: 10 }
         ] },
     FIN_DEF: { name: 'NASAMS Sisu Bastion', icon: '🛡️', factionCode: 'FIN', category: 'def',
         levels: [
@@ -250,9 +250,9 @@ export const FACTION_UNIT_STATS = {
     // ─── INDONESIA ────────────────────────────────────────────────────────
     IDN_ECO: { name: 'Garuda Spice Wharf', icon: '🏝️', factionCode: 'IDN', category: 'eco',
         levels: [
-            { id: 'IDN_ECO1', hp: 240,  cost: 600,  vision: 5, seaTileGoldRate: 0.05, seaTileGoldRadius: 7, seaTileGoldCap: 1.6 },
-            { id: 'IDN_ECO2', hp: 580,  cost: 1000, vision: 6, seaTileGoldRate: 0.08, seaTileGoldRadius: 7, seaTileGoldCap: 2.0 },
-            { id: 'IDN_ECO3', hp: 1350, cost: 1500, vision: 7, seaTileGoldRate: 0.12, seaTileGoldRadius: 7, seaTileGoldCap: 2.4 }
+            { id: 'IDN_ECO1', hp: 240,  cost: 600,  vision: 5, seaTileGoldRate: 0.12, seaTileGoldRadius: 7, seaTileGoldCap: 4.2 },
+            { id: 'IDN_ECO2', hp: 580,  cost: 1000, vision: 6, seaTileGoldRate: 0.18, seaTileGoldRadius: 7, seaTileGoldCap: 6.5 },
+            { id: 'IDN_ECO3', hp: 1350, cost: 1500, vision: 7, seaTileGoldRate: 0.28, seaTileGoldRadius: 7, seaTileGoldCap: 10 }
         ] },
     IDN_DEF: { name: 'Garuda Island Fort', icon: '🏝️', factionCode: 'IDN', category: 'def',
         levels: [
@@ -282,9 +282,9 @@ export const FACTION_UNIT_STATS = {
     // ─── SWITZERLAND ──────────────────────────────────────────────────────
     SUI_ECO: { name: 'Alpine Vault', icon: '🏦', factionCode: 'SUI', category: 'eco',
         levels: [
-            { id: 'SUI_ECO1', hp: 600,  cost: 800,  vision: 5, flatGoldPerSec: 0.6, vaultCap: 400 },
-            { id: 'SUI_ECO2', hp: 1450, cost: 1300, vision: 6, flatGoldPerSec: 1.0, vaultCap: 800 },
-            { id: 'SUI_ECO3', hp: 2500, cost: 2000, vision: 7, flatGoldPerSec: 1.6, vaultCap: 1500 }
+            { id: 'SUI_ECO1', hp: 600,  cost: 800,  vision: 5, flatGoldPerSec: 4, vaultCap: 60 },
+            { id: 'SUI_ECO2', hp: 1450, cost: 1300, vision: 6, flatGoldPerSec: 6.5, vaultCap: 90 },
+            { id: 'SUI_ECO3', hp: 2500, cost: 2000, vision: 7, flatGoldPerSec: 10, vaultCap: 125 }
         ] },
     SUI_DEF: { name: 'Réduit Alpine Bastion', icon: '⛰️', factionCode: 'SUI', category: 'def',
         levels: [
@@ -314,9 +314,9 @@ export const FACTION_UNIT_STATS = {
     // ─── SAUDI ARABIA ─────────────────────────────────────────────────────
     KSA_ECO: { name: 'Aramco Derrick', icon: '🛢️', factionCode: 'KSA', category: 'eco',
         levels: [
-            { id: 'KSA_ECO1', hp: 280,  cost: 900,  vision: 5, flatGoldPerSec: 0.8 },
-            { id: 'KSA_ECO2', hp: 700,  cost: 1500, vision: 6, flatGoldPerSec: 1.4 },
-            { id: 'KSA_ECO3', hp: 1600, cost: 2200, vision: 7, flatGoldPerSec: 2.2 }
+            { id: 'KSA_ECO1', hp: 280,  cost: 900,  vision: 5, flatGoldPerSec: 5 },
+            { id: 'KSA_ECO2', hp: 700,  cost: 1500, vision: 6, flatGoldPerSec: 8 },
+            { id: 'KSA_ECO3', hp: 1600, cost: 2200, vision: 7, flatGoldPerSec: 12 }
         ] },
     KSA_DEF: { name: 'THAAD GBAD Tier', icon: '🛰️', factionCode: 'KSA', category: 'def',
         levels: [
@@ -326,9 +326,9 @@ export const FACTION_UNIT_STATS = {
         ] },
     KSA_OFF: { name: 'GBU-39 SDB Rack', icon: '💣', factionCode: 'KSA', category: 'off',
         levels: [
-            { id: 'KSA_OFF1', hp: 130, cost: 350,  range: 9,  damage: 35, interval: 16000, projectiles: 4, vision: 9,  vsFortMult: 2.5 },
-            { id: 'KSA_OFF2', hp: 300, cost: 775,  range: 12, damage: 55, interval: 12000, projectiles: 6, vision: 12, vsFortMult: 2.7 },
-            { id: 'KSA_OFF3', hp: 680, cost: 1400, range: 15, damage: 80, interval: 9000,  projectiles: 8, vision: 15, vsFortMult: 3.0 }
+            { id: 'KSA_OFF1', hp: 130, cost: 350,  range: 9,  damage: 35, interval: 16000, projectiles: 4, vision: 9,  vsFortMult: 1.5 },
+            { id: 'KSA_OFF2', hp: 300, cost: 775,  range: 12, damage: 55, interval: 12000, projectiles: 6, vision: 12, vsFortMult: 1.65 },
+            { id: 'KSA_OFF3', hp: 680, cost: 1400, range: 15, damage: 80, interval: 9000,  projectiles: 8, vision: 15, vsFortMult: 1.8 }
         ] },
     KSA_GND: { name: 'Royal Guard Armored Bde', icon: '👑', factionCode: 'KSA', category: 'gnd',
         levels: [
@@ -346,9 +346,9 @@ export const FACTION_UNIT_STATS = {
     // ─── POLAND ───────────────────────────────────────────────────────────
     POL_ECO: { name: 'Hussar Marshalling Yard', icon: '🛤️', factionCode: 'POL', category: 'eco',
         levels: [
-            { id: 'POL_ECO1', hp: 180, cost: 500,  vision: 5, flatGoldPerSec: 0.25, killBonusGold: 5,  killBonusRange: 14 },
-            { id: 'POL_ECO2', hp: 400, cost: 800,  vision: 6, flatGoldPerSec: 0.25, killBonusGold: 8,  killBonusRange: 14 },
-            { id: 'POL_ECO3', hp: 880, cost: 1200, vision: 7, flatGoldPerSec: 0.25, killBonusGold: 12, killBonusRange: 14 }
+            { id: 'POL_ECO1', hp: 180, cost: 500,  vision: 5, flatGoldPerSec: 1.5, killBonusGold: 5,  killBonusRange: 14 },
+            { id: 'POL_ECO2', hp: 400, cost: 800,  vision: 6, flatGoldPerSec: 2.5, killBonusGold: 8,  killBonusRange: 14 },
+            { id: 'POL_ECO3', hp: 880, cost: 1200, vision: 7, flatGoldPerSec: 3.6, killBonusGold: 12, killBonusRange: 14 }
         ] },
     POL_DEF: { name: 'PILICA Narew Picket', icon: '🛡️', factionCode: 'POL', category: 'def',
         levels: [
@@ -379,9 +379,9 @@ export const FACTION_UNIT_STATS = {
     // ─── VIETNAM ──────────────────────────────────────────────────────────
     VNM_ECO: { name: 'Củ Chi Tunnel Node', icon: '🕳️', factionCode: 'VNM', category: 'eco',
         levels: [
-            { id: 'VNM_ECO1', hp: 260,  cost: 450,  vision: 4, flatGoldPerSec: 0.5, repairAura: 2, repairAuraRange: 1 },
-            { id: 'VNM_ECO2', hp: 600,  cost: 750,  vision: 5, flatGoldPerSec: 0.8, repairAura: 2, repairAuraRange: 1 },
-            { id: 'VNM_ECO3', hp: 1400, cost: 1150, vision: 6, flatGoldPerSec: 1.2, repairAura: 2, repairAuraRange: 1, lowProfile: true, lowProfileRevealRange: 4 }
+            { id: 'VNM_ECO1', hp: 260,  cost: 450,  vision: 4, flatGoldPerSec: 1.4, repairAura: 2, repairAuraRange: 1 },
+            { id: 'VNM_ECO2', hp: 600,  cost: 750,  vision: 5, flatGoldPerSec: 2.5, repairAura: 2, repairAuraRange: 1 },
+            { id: 'VNM_ECO3', hp: 1400, cost: 1150, vision: 6, flatGoldPerSec: 4, repairAura: 2, repairAuraRange: 1, lowProfile: true, lowProfileRevealRange: 4 }
         ] },
     VNM_DEF: { name: 'Pechora Tunnel Trap', icon: '🪤', factionCode: 'VNM', category: 'def',
         levels: [
@@ -411,9 +411,9 @@ export const FACTION_UNIT_STATS = {
     // ─── UK ───────────────────────────────────────────────────────────────
     GBR_ECO: { name: 'Royal Treasury & PJHQ', icon: '👑', factionCode: 'GBR', category: 'eco',
         levels: [
-            { id: 'GBR_ECO1', hp: 250,  cost: 700,  vision: 6, flatGoldPerSec: 0.6, flagshipBuff: { hp: 0.20, output: 0.15 } },
-            { id: 'GBR_ECO2', hp: 600,  cost: 1100, vision: 7, flatGoldPerSec: 1.0, flagshipBuff: { hp: 0.22, output: 0.17 } },
-            { id: 'GBR_ECO3', hp: 1380, cost: 1700, vision: 8, flatGoldPerSec: 1.5, flagshipBuff: { hp: 0.25, output: 0.20 } }
+            { id: 'GBR_ECO1', hp: 250,  cost: 700,  vision: 6, flatGoldPerSec: 1.8, flagshipBuff: { hp: 0.20, output: 0.15 } },
+            { id: 'GBR_ECO2', hp: 600,  cost: 1100, vision: 7, flatGoldPerSec: 3, flagshipBuff: { hp: 0.22, output: 0.17 } },
+            { id: 'GBR_ECO3', hp: 1380, cost: 1700, vision: 8, flatGoldPerSec: 5.5, flagshipBuff: { hp: 0.25, output: 0.20 } }
         ] },
     GBR_DEF: { name: 'Sky Sabre Expeditionary', icon: '🛡️', factionCode: 'GBR', category: 'def',
         levels: [

@@ -1,4 +1,4 @@
-import { COLORS, UNIT_STATS, PROJECTILE_VISUAL_PRESETS } from '../core/constants.js';
+import { COLORS, PROJECTILE_VISUAL_PRESETS } from '../core/constants.js';
 import { paintMark } from './marks.js';
 import { paintRelief, seaColor } from './chart.js';
 import { FACTION_UNIT_STATS } from '../data/factionUnits.js';
@@ -13,7 +13,8 @@ const edges = [
     [1, -1],
 ];
 const corners = edges.map((_, i) => [Math.cos(((i - 0.5) * Math.PI) / 3), Math.sin(((i - 0.5) * Math.PI) / 3)]);
-const TARGETABLE_TYPES = new Set(['RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG']);
+import { unitLevel } from '../core/unitLevel.js';
+const TARGETABLE_TYPES = new Set(['RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG', 'CV', 'ICBM']);
 for (const [tid, def] of Object.entries(FACTION_UNIT_STATS)) {
     if (def.category === 'off' || def.category === 'gnd' || def.category === 'nav') TARGETABLE_TYPES.add(tid);
 }
@@ -588,8 +589,8 @@ export class Renderer {
         const t = this.time;
 
         // AAS radar sweep
-        if ((structure.type === 'AAS' || structure.type === 'AF') && structure.charge !== undefined) {
-            const cap = structure.stats?.chargeCap || 10;
+        if (structure.stats?.chargeCap && structure.charge !== undefined) {
+            const cap = gameState.chargeCapacity(tile);
             const chargeRatio = (structure.charge || 0) / cap;
             const angle = (t * 0.002) % (Math.PI * 2);
             ctx.save();
@@ -685,9 +686,10 @@ export class Renderer {
         ) {
             const t = this.hoverTile;
             const s = t.structure.stats;
-            if (s.range) {
+            const reach = gameState.displayRange(t);
+            if (reach) {
                 const col = s.damage ? 'rgba(255, 61, 0, 0.10)' : 'rgba(255, 255, 255, 0.08)';
-                this.drawHexRing(t.q, t.r, s.range, col);
+                this.drawHexRing(t.q, t.r, reach, col);
             }
             const hoverInfR = t.structure._lockedRadius ?? s.radius;
             if (hoverInfR) {
@@ -698,9 +700,13 @@ export class Renderer {
         const tile = gameState.selectedTile;
         if (!tile?.structure) return;
         const s = tile.structure.stats;
-        if (s.range) {
+        const reach = tile.owner === gameState.humanId ? gameState.displayRange(tile) : s.range;
+        if (reach) {
             const color = s.damage ? 'rgba(255, 61, 0, 0.22)' : 'rgba(255, 255, 255, 0.18)';
-            this.drawHexRing(tile.q, tile.r, s.range, color);
+            this.drawHexRing(tile.q, tile.r, reach, color);
+        }
+        if (tile.owner === gameState.humanId && s.damage && !tile.structure.target && !this.buildGhostType) {
+            this.drawAimPreview(gameState, tile, reach);
         }
         const effectiveRadius = tile.structure._lockedRadius ?? s.radius;
         if (effectiveRadius) {
@@ -739,22 +745,56 @@ export class Renderer {
         ctx.setLineDash([]);
 
         if (valid) {
-            const ghostDef = UNIT_STATS[this.buildGhostType];
-            const lv = ghostDef?.levels?.[this.buildGhostLevel ?? 0];
+            const lv = unitLevel(
+                this.buildGhostType,
+                this.buildGhostLevel ?? 0,
+                gameState.players[gameState.humanId - 1].factionId
+            );
             // Influence-radius structures show their inf-range ring.
             const auraTypes = new Set(['G', 'B', 'PT']);
             if (auraTypes.has(this.buildGhostType) && lv?.radius) {
                 this.drawHexRing(tile.q, tile.r, lv.radius, 'rgba(0, 229, 255, 0.08)');
             }
-            // EW jammer uses `range` instead of `radius`; show its soft-kill coverage at placement time.
-            if (this.buildGhostType === 'EW' && lv?.range) {
-                this.drawHexRing(tile.q, tile.r, lv.range, 'rgba(180, 120, 255, 0.10)');
-            }
+            const source = {
+                q: tile.q,
+                r: tile.r,
+                owner: gameState.humanId,
+                structure: { type: this.buildGhostType, stats: lv, level: 0 },
+            };
+            const reach = gameState.displayRange(source);
+            if (reach)
+                this.drawHexRing(tile.q, tile.r, reach, lv?.damage ? 'rgba(255,154,92,.13)' : 'rgba(115,210,255,.15)');
+            if (lv?.damage) this.drawAimPreview(gameState, source, reach);
         }
+    }
+
+    drawAimPreview(game, source, range) {
+        const target = game.autoTarget(source, range);
+        if (!target) return;
+        const { grid, camera, ctx } = this;
+        const screen = (t) => {
+            const p = grid.hexToPixel(t.q, t.r);
+            return camera.worldToScreen(p.x, p.y, this._cw, this._ch);
+        };
+        const a = screen(source),
+            b = screen(target);
+        ctx.save();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffcb74';
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        this.hexPath(b.x, b.y, grid.hexSize * camera.scale * 0.9);
+        ctx.stroke();
+        ctx.restore();
     }
 
     drawHexRing(centerQ, centerR, radius, fillColor) {
         const { ctx, camera, grid } = this;
+        if (radius > grid.radius * 2) return;
         ctx.save();
         for (let dq = -radius; dq <= radius; dq++) {
             for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {

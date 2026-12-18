@@ -1,0 +1,625 @@
+/* Field guide, command portraits and map legend */
+.country-flag {
+    display: inline-block;
+    width: 18px;
+    height: auto;
+    aspect-ratio: 4/3;
+    vertical-align: middle;
+    box-shadow: 0 0 0 1px #ffffff30;
+    margin-right: 6px;
+    flex-shrink: 0;
+}
+#fb-flag {
+    border: none;
+    background: none;
+    box-shadow: none;
+    width: 59px;
+    height: auto;
+}
+#fb-flag img {
+    width: 100%;
+    margin: 0;
+}
+#setup .fb-header {
+    background: #193642;
+    border: 1px solid #36525c;
+    border-left: 3px solid #f88753;
+    display: flex;
+    align-items: center;
+}
+#setup .fb-portrait {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    height: auto;
+    flex-shrink: 0;
+    overflow: visible;
+}
+#setup .fb-portrait button {
+    cursor: pointer;
+    display: block;
+    padding: 0;
+    border: 2px solid transparent;
+    width: clamp(54px, 7.8vh, 78px);
+    aspect-ratio: 1;
+    background: none;
+}
+#setup .fb-portrait button:is([aria-pressed='true'], :hover) {
+    border-color: #ff935c;
+}
+#setup .fb-portrait button:not([aria-pressed='true'], :hover) {
+    filter: saturate(0.6);
+    opacity: 0.84;
+}
+.leader-print {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1;
+    background-size: 500% 300%;
+    background-repeat: no-repeat;
+}
+.sheet-1 {
+    background-image: url('/assets/leaders1.webp');
+}
+.sheet-2 {
+    background-image: url('/assets/leaders2.webp');
+}
+.sheet-3 {
+    background-image: url('/assets/leaders3.webp');
+    background-size: 400% 300%;
+}
+#setup .fb-leader-card {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+}
+#setup .fb-lname {
+    color: #fff2dc;
+}
+#setup .fb-su .guide-trigger {
+    float: right;
+    padding: 4px 9px;
+    margin: 0 0 4px 6px;
+    font-size: 14px;
+}
+#setup .fb-para b {
+    color: #ffc479;
+}
+#setup .fb-header .fb-sub,
+#setup .fb-para,
+#setup .fb-lore {
+    font-size: 15px;
+    line-height: 1.26;
+}
+#player-portrait {
+    width: 44px;
+    height: 44px;
+    border-radius: 2px;
+    box-shadow: 0 0 0 1px #b1b8aa63;
+    flex-shrink: 0;
+}
+.player-name-label small .country-flag,
+.sb-name .country-flag {
+    width: 16px;
+    margin-right: 5px;
+}
+#national-title {
+    display: flex;
+    align-items: center;
+    color: #ffd69d;
+}
+.guide-trigger,
+#field-guide button {
+    font-family: inherit;
+    color: #85e7db;
+    background: #173943;
+    border: 1px solid #316169;
+    border-radius: 3px;
+    cursor: pointer;
+    font-weight: 700;
+}
+.guide-trigger:hover,
+#field-guide button:is(:hover, :focus-visible) {
+    color: #fff8df;
+    background: #24515a;
+    border-color: #76d8cf;
+}
+#battle-guide {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 4px;
+    font-size: 12px;
+}
+#battle-guide svg {
+    display: block;
+}
+#faction-build-group [data-type='SU'] {
+    border-color: #c78d57;
+}
+#faction-build-group [data-type='SU']:not(.active) :is(.icon, .name) {
+    color: #ffca88;
+}
+#faction-build-group [data-type='SU'] .shortcut-tag {
+    display: block;
+    position: static;
+    grid-column: 4;
+    grid-row: 1;
+}
+#faction-build-group [data-type='SU'] {
+    grid-template-columns: 21px minmax(0, 1fr) auto auto;
+}
+#faction-build-group .name {
+    font-size: 13px;
+}
+#side-panel .build-btn .name {
+    overflow: visible;
+}
+#side-panel .build-group:has([data-type='B']) {
+    grid-template-columns: repeat(3, 1fr);
+}
+#side-panel .build-btn[data-type='DDG'] .name {
+    font-size: 10px;
+}
+#placement-tip {
+    margin-left: 7px;
+}
+#placement-tip.ready {
+    color: #8cf3c1;
+}
+#build-tooltip {
+    width: 315px;
+    max-width: 90vw;
+    padding: 15px;
+    background: #0b202cfb;
+    border-color: #71939a;
+    box-shadow: 0 12px 30px #00101770;
+}
+#build-tooltip h4 {
+    font-size: 19px;
+    color: #fff4d8;
+    line-height: 1.1;
+    margin: 4px 0;
+}
+#build-tooltip p {
+    font-size: 15px;
+    line-height: 1.3;
+    margin: 7px 0 0;
+    color: #e0eae8;
+}
+#build-tooltip small,
+#build-tooltip p.unit-facts {
+    font-size: 14px;
+    color: #83dfcf;
+}
+#build-tooltip b {
+    color: #ffc68d;
+    margin-right: 3px;
+}
+#build-tooltip .unit-facts {
+    border-block: 1px solid #395362;
+    padding: 8px 0;
+}
+#info-panel {
+    max-height: calc(100vh - 120px);
+    overflow-y: auto;
+}
+#info-panel .info-perk {
+    font-size: 14px;
+    line-height: 1.25;
+}
+@media (max-height: 840px) {
+    #side-panel {
+        padding-block: 6px;
+        gap: 2px;
+    }
+    #side-panel h3 {
+        margin: 3px 0 0;
+        font-size: 11px;
+        line-height: 14px;
+    }
+    #side-panel .build-btn {
+        padding: 3px 1px;
+        min-height: 0;
+    }
+    #side-panel .build-btn .icon {
+        margin: 0;
+        line-height: 15px;
+    }
+    #side-panel .build-btn .icon svg {
+        width: 16px;
+        height: 16px;
+    }
+    #side-panel .build-btn .cost,
+    #side-panel .build-btn .name {
+        line-height: 1.04;
+    }
+    #side-panel #faction-build-group .build-btn {
+        padding: 3px 4px;
+    }
+    #side-panel #faction-build-group .name {
+        font-size: 12px;
+    }
+    #side-panel .build-group {
+        gap: 3px;
+    }
+}
+#field-guide {
+    padding: 0;
+    margin: auto;
+    inset: 0;
+    width: min(940px, 94vw);
+    height: min(710px, 91vh);
+    max-height: 94vh;
+    color: #f7f0dc;
+    background: #102633;
+    border: 1px solid #43616b;
+    border-top: 4px solid #ff8752;
+    box-shadow: 0 28px 95px #020e1bb0;
+    font:
+        500 17px/1.35 Rajdhani,
+        sans-serif;
+    overflow: hidden;
+}
+#field-guide[open] {
+    display: flex;
+    flex-direction: column;
+}
+#field-guide::backdrop {
+    background: #01101bd9;
+}
+#field-guide header {
+    padding: 13px 22px;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    border-bottom: 1px solid #354d58;
+    background: #0b1c28;
+}
+#field-guide header h2 {
+    margin-right: auto;
+    letter-spacing: 1px;
+    font-size: 23px;
+    text-transform: uppercase;
+}
+#field-guide header span {
+    font-size: 15px;
+    color: #ffbc85;
+}
+#field-guide button {
+    font-size: 16px;
+    padding: 6px 13px;
+}
+#field-guide section {
+    display: grid;
+    grid-template-columns: 31% 1fr;
+    min-height: 0;
+    flex: 1;
+}
+#field-guide aside,
+.guide-content {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    min-height: 0;
+}
+#field-guide aside {
+    background: #0b1e2a;
+    padding: 17px 12px 0;
+    border-right: 1px solid #37505b;
+}
+#field-guide label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+#field-guide label img {
+    width: 35px;
+}
+#field-guide select,
+#field-guide input {
+    background: #142f3e;
+    border: 1px solid #45616a;
+    border-radius: 3px;
+    padding: 7px 10px;
+    color: #f7efde;
+    font:
+        600 16px Rajdhani,
+        sans-serif;
+    min-width: 0;
+    width: 100%;
+}
+#field-guide select {
+    color-scheme: dark;
+    cursor: pointer;
+}
+#field-guide input {
+    margin: 10px 0;
+}
+#field-guide input::placeholder {
+    color: #96acb1;
+}
+#field-guide nav,
+#field-guide article {
+    overflow-y: auto;
+    min-height: 0;
+    flex: 1;
+    scrollbar-color: #506c74 transparent;
+    scrollbar-width: thin;
+}
+#field-guide nav {
+    padding: 0 7px 8px 0;
+}
+#field-guide nav h4 {
+    margin: 12px 7px 4px;
+    text-transform: uppercase;
+    font-size: 13px;
+    letter-spacing: 1.7px;
+    color: #94afb4;
+}
+#field-guide nav button {
+    display: flex;
+    align-items: center;
+    text-align: left;
+    gap: 10px;
+    width: 100%;
+    color: #dfebea;
+    padding: 7px 9px;
+    line-height: 1.17;
+    border: 1px solid transparent;
+    background: transparent;
+    font-weight: 600;
+}
+#field-guide nav button:hover {
+    background: #173542;
+}
+#field-guide nav svg {
+    width: 20px;
+    flex-shrink: 0;
+    color: #8fceca;
+}
+#field-guide button[aria-pressed='true'] {
+    color: #fff3d4;
+    background: #344850;
+    border-color: #79614c;
+}
+#field-guide button[aria-pressed='true'] svg {
+    color: #ffc179;
+}
+#field-guide .guide-tabs {
+    padding: 14px 5%;
+    display: flex;
+    gap: 6px;
+    border-bottom: 1px solid #38505d;
+}
+#field-guide .guide-tabs button {
+    background: none;
+    border-color: transparent;
+    color: #9eb8bc;
+    white-space: nowrap;
+}
+#field-guide .guide-tabs button:hover {
+    color: white;
+}
+#field-guide .guide-tabs button[aria-pressed='true'] {
+    background: #eeb581;
+    color: #162731;
+}
+#field-guide article {
+    padding: 22px 6%;
+    line-height: 1.36;
+    user-select: text;
+}
+#field-guide h2 {
+    font-size: 30px;
+    line-height: 1.05;
+    margin: 0;
+    color: #fff3da;
+}
+#field-guide h3 {
+    font-size: 21px;
+    margin: 14px 0 5px;
+}
+#field-guide p {
+    margin: 12px 0;
+    color: #e0e9e9;
+}
+#field-guide .guide-why {
+    font-size: 19px;
+    color: #ffefd6;
+    font-weight: 600;
+}
+#field-guide b {
+    color: #ffca8e;
+    margin-right: 3px;
+}
+#field-guide small {
+    font-size: 15px;
+    color: #9ebdc1;
+    display: block;
+    line-height: 1.28;
+}
+#field-guide .guide-head {
+    display: flex;
+    gap: 18px;
+    align-items: center;
+}
+#field-guide .guide-head small {
+    color: #7edacc;
+    text-transform: uppercase;
+    font-weight: 700;
+    letter-spacing: 1.1px;
+    margin-bottom: 4px;
+}
+#field-guide .guide-head :is(svg, img) {
+    width: 50px;
+    color: #ffc581;
+    flex-shrink: 0;
+}
+#field-guide .guide-perk {
+    border-left: 3px solid #f8b370;
+    padding: 6px 12px;
+    background: #263a42;
+}
+#field-guide table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 15px 0;
+}
+#field-guide td,
+#field-guide th {
+    vertical-align: middle;
+    border-block: 1px solid #435963;
+    text-align: left;
+    padding: 9px 0;
+    line-height: 1.24;
+    font-size: 16px;
+}
+#field-guide th {
+    width: 100px;
+    color: #a6c4ca;
+    font-weight: 600;
+}
+#field-guide th strong {
+    display: block;
+    color: #ffcf8a;
+}
+#field-guide .guide-leader {
+    display: flex;
+    gap: 19px;
+    align-items: center;
+    padding: 14px 0;
+    border-top: 1px solid #37535d;
+}
+#field-guide .leader-print {
+    width: clamp(72px, 9vw, 110px);
+    flex-shrink: 0;
+}
+#field-guide .guide-leader :is(h3, p) {
+    margin: 0 0 4px;
+}
+#field-guide pre {
+    white-space: pre-wrap;
+    font-size: 13px;
+}
+#field-guide summary {
+    cursor: pointer;
+    color: #86cfc6;
+}
+@media (max-width: 850px) {
+    #field-guide .guide-tabs {
+        padding-inline: 10px;
+    }
+    #field-guide .guide-tabs button {
+        padding-inline: 6px;
+    }
+    #field-guide nav button {
+        font-size: 14px;
+    }
+    #field-guide article {
+        padding: 15px;
+    }
+}
+
+@media (max-height: 760px) {
+    #side-panel .build-btn .name {
+        margin-bottom: 1px;
+    }
+    #side-panel #faction-build-group .build-btn {
+        min-height: 0;
+        padding: 2px 3px;
+    }
+    #side-panel .build-group .build-btn .icon {
+        height: 16px;
+        display: grid;
+        place-items: center;
+    }
+    #side-panel .build-group:not(#faction-build-group) .build-btn {
+        padding: 3px 1px;
+        height: 47px;
+    }
+    #side-panel #faction-build-group .icon svg {
+        width: 15px;
+        height: 15px;
+    }
+    #side-panel .build-group {
+        gap: 2px;
+    }
+}
+#tutorial-body .unit-card {
+    margin-block: 10px;
+    padding-block: 12px;
+}
+#tutorial-body .uc-desc {
+    font-size: 16px;
+    line-height: 1.35;
+}
+#tutorial-body .uc-name {
+    font-size: 17px;
+}
+#tutorial-body .uc-icon svg {
+    width: 27px;
+}
+#tutorial-body h3 {
+    text-transform: uppercase;
+}
+#title-screen .utility {
+    gap: 10px;
+}
+#title-screen .utility button {
+    padding-inline: 0;
+    gap: 7px;
+}
+#title-screen .utility .open-reference {
+    white-space: nowrap;
+}
+#setup .fb-su .guide-trigger {
+    position: relative;
+    z-index: 1;
+}
+@media (max-height: 760px) {
+    #tutorial-body .unit-card {
+        margin-block: 5px;
+        padding-block: 6px;
+    }
+    #tutorial-body .uc-desc {
+        font-size: 15px;
+    }
+    #tutorial-body .tut-hero {
+        margin: 6px 0;
+    }
+    #tutorial-body {
+        padding-block: 12px;
+    }
+    #tutorial-body h3 {
+        margin-bottom: 8px;
+    }
+    #tutorial-overlay .tutorial-container {
+        max-height: 94vh;
+    }
+}
+
+@media (max-height: 780px) {
+    #field-guide .guide-leader .leader-print {
+        width: 84px;
+    }
+    #field-guide .guide-leader {
+        gap: 14px;
+        padding-block: 9px;
+    }
+    #field-guide .guide-leader p {
+        font-size: 16px;
+        line-height: 1.21;
+    }
+    #field-guide .guide-leader h3 {
+        border: none;
+        line-height: 1.1;
+        padding: 0;
+    }
+    #field-guide article:has(.guide-leader) {
+        padding-top: 14px;
+    }
+}

@@ -1,3 +1,5 @@
+import { unitLevel } from '../core/unitLevel.js';
+import { openGuide, unitName, notes, placement } from './fieldGuide.js';
 import { Game } from '../core/game.js';
 import { HexGrid, Camera } from '../core/hexGrid.js';
 import { unitMark } from '../render/marks.js';
@@ -199,10 +201,8 @@ export function initDuel() {
             b.dataset.unit = id;
             b.className = 'option-btn';
             b.textContent = (id === 'SU' ? f.specialName : def.name) + ' · $' + def.levels[0].cost;
-            b.title =
-                (id === 'SU' ? f.specialName : def.name) +
-                (national ? ' · ' + national.category.toUpperCase() : '') +
-                (def.levels[0].vision ? ' · Vision ' + def.levels[0].vision : '');
+            const desc = notes(id, game.players[state.seat - 1].factionId);
+            b.title = `${desc.why} ${placement(id)}. ${desc.where} Level 3 · ${desc.third}`;
             b.insertAdjacentHTML('afterbegin', unitMark(id));
             b.onclick = () => selectBuild(id);
             cards.append(b);
@@ -270,7 +270,7 @@ export function initDuel() {
                 buildCooldownUntil: cooldown,
                 buildCooldownStart: start,
             });
-            const stats = UNIT_STATS[type]?.levels[level];
+            const stats = unitLevel(type, level, game.players[owner - 1]?.factionId);
             t.structure = type ? { type, level, stats: range ? { ...stats, range } : stats, charge, target } : null;
         }
         game._markStructuresDirty();
@@ -282,9 +282,9 @@ export function initDuel() {
             s = t?.structure;
         visible('duel-actions', !!s && t.owner === state.seat);
         info.textContent = build
-            ? 'Place ' + UNIT_STATS[build].name + ' · Right-click to cancel'
+            ? 'Place ' + unitName(build, game.players[state.seat - 1].factionId) + ' · Right-click to cancel'
             : s
-              ? `${UNIT_STATS[s.type].name} · L${s.level + 1} · ${t.hp}/${t.maxHp} HP${t.contested ? ' · contested' : t.supplied === false ? ' · outside supply' : ''}`
+              ? `${unitName(s.type, game.players[t.owner - 1]?.factionId ?? 0)} · L${s.level + 1} · ${t.hp}/${t.maxHp} HP${t.contested ? ' · contested' : t.supplied === false ? ' · outside supply' : ''}`
               : 'Drag to pan · Wheel to zoom · Select a unit to inspect';
         if (s && t.owner === state.seat) {
             const next = UNIT_STATS[s.type].levels[s.level + 1];
@@ -414,6 +414,9 @@ export function initDuel() {
             order('upgrade', game.selectedTile);
         }
     });
+    el('duel-guide').onclick = () => {
+        if (game) openGuide(game.players[state.seat - 1].factionId, build || 'SU', null, true);
+    };
     el('create-duel').onclick = () => connect('create');
     el('join-duel').onclick = () => connect('join');
     el('duel-ready').onclick = () => send({ type: 'ready' });

@@ -12,6 +12,8 @@ Command one of **14 world powers**, each with its own doctrine, leader perks, an
 
 Use a desktop browser at 1280 × 720 or larger. Choose **Play the guided demo** to learn the controls, **Sentinel Campaign** to continue the ten-chapter story, or **Custom Skirmish** to choose your nation and leader. Follow Ferry 6 and the missing register through two possible endings. See the [chapter guide](docs/CAMPAIGN_ROADMAP.md). Clearing a chapter unlocks the next one. Use **Export progress** to transfer completed chapters between browsers.
 
+Open **Field guide** to compare all 24 choices for your nation. Use **Guide** during play to inspect a selected unit, compare leader bonuses and review [automatic fire and balance](docs/FIRE_CONTROL.md). The portraits are original illustrations. [Flag icons](https://github.com/lipis/flag-icons) by Panayiotis Lipiridis are included under the [MIT license](src/ui/flags/LICENSE.txt).
+
 The [GitHub Pages site](https://merogith.github.io/rocketio/) may serve an earlier build. Use the artifacts on the latest successful CI run for the tested revision.
 
 ## Private online playtest

@@ -158,7 +158,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'shoot_scoot',
             label: 'Shoot & Scoot',
-            desc: 'After a confirmed kill, the next salvo is ready 40% sooner (one trigger per 10s per silo). Rewards relentless pressure.',
+            desc: 'A kill cuts 40% of one reload, once every 10 seconds.',
         },
         leaders: [
             { name: 'Joe Biden', mods: {} }, // Infrastructure Bill
@@ -181,7 +181,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'terminal_maneuver',
             label: 'Terminal Maneuver',
-            desc: 'Projectiles are non-interceptable — slips past AAS/AF/Aegis entirely.',
+            desc: 'Every shot bypasses interception.',
         },
         leaders: [
             { name: 'Vladimir Putin', mods: { startMissiles: 2 } }, // Vertical of Power — opens loaded
@@ -204,7 +204,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'saturation',
             label: 'Saturation Salvo',
-            desc: 'Every 4th volley fires +2 extra projectiles — overwhelms point defense.',
+            desc: 'Every fourth volley adds two shots.',
         },
         leaders: [
             { name: 'Xi Jinping', mods: { dealtMult: 1.05 } }, // Centralized Command
@@ -227,7 +227,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'precision',
             label: 'Precision Doctrine',
-            desc: 'Ignores its own damage-efficiency penalty — fires at full cadence even at low HP.',
+            desc: 'Damage to this battery no longer slows its reload.',
         },
         leaders: [
             { name: 'Fumio Kishida', mods: { goldMult: 1.05 } }, // New Capitalism
@@ -250,7 +250,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'recon',
             label: 'Loiter & Finish',
-            desc: '+3 vision and +25% damage versus targets below 50% HP — hunts the wounded.',
+            desc: 'Gains 3 sight and hits targets below half HP 25% harder.',
         },
         leaders: [
             { name: 'Recep Tayyip Erdoğan', mods: { dealtMult: 1.05 } }, // Sultan's Push — fixes the chip damage
@@ -272,8 +272,8 @@ export const FACTIONS = [
         nation: { startMissiles: 3, takenMult: 0.95, goldMult: 0.95 }, // opens loaded; sanctions bite gold
         signatureL3: {
             id: 'kamikaze',
-            label: 'Kamikaze Swarm',
-            desc: '+30% damage; on hit splashes 28% to adjacent enemies. Cheap, lethal, expendable.',
+            label: 'Swarm burst',
+            desc: 'Deals 30% more damage. Adjacent enemies take 28% of the hit.',
         },
         leaders: [
             { name: 'Ali Khamenei', mods: { dealtMult: 1.06 } }, // Supreme Leader
@@ -296,7 +296,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'sisu',
             label: 'Sisu Doctrine',
-            desc: 'Ignores out-of-supply slowdown entirely and regenerates HP 2× faster.',
+            desc: 'Ignores the supply penalty and heals twice as fast.',
         },
         leaders: [
             { name: 'Alexander Stubb', mods: { dealtMult: 1.05 } }, // NATO Integration
@@ -319,7 +319,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'anti_ship',
             label: 'Coastal Anti-Ship',
-            desc: '+50% damage versus enemy naval targets — the archipelago bites back.',
+            desc: 'Deals 50% more damage to ships.',
         },
         leaders: [
             { name: 'Prabowo Subianto', mods: { startMissiles: 2 } }, // Force Buildup
@@ -342,7 +342,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'defender',
             label: 'Homeland Defender',
-            desc: '+60% damage on targets inside your own influence; −20% damage projecting power abroad.',
+            desc: 'Deals 60% more damage inside your influence and 20% less outside.',
         },
         leaders: [
             { name: 'Viola Amherd', mods: { effMult: 0.95 } }, // Defense Reform — clears the sluggishness
@@ -365,9 +365,9 @@ export const FACTIONS = [
         specialIcon: '🏹',
         nation: { goldMult: 1.08, mfMult: 1.08, effMult: 1.02 }, // wealthy & well-stocked, slow
         signatureL3: {
-            id: 'gilded',
-            label: 'Gilded Strike',
-            desc: 'On a credited kill, refund 25% of the victim’s base build cost.',
+            id: 'intercept_bounty',
+            label: 'Interception bounty',
+            desc: 'Earn $10 for each shot this battery intercepts.',
         },
         leaders: [
             { name: 'King Salman', mods: { dealtMult: 1.05 } }, // Royal Coordination
@@ -390,7 +390,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'first_strike',
             label: 'First Strike',
-            desc: '+50% damage versus full-HP targets — punishes fresh defenders.',
+            desc: 'Hits a full-health target 50% harder.',
         },
         leaders: [
             { name: 'Andrzej Duda', mods: { goldMult: 1.06 } }, // NATO Anchor
@@ -413,7 +413,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'entrenched',
             label: 'Coastal Entrenchment',
-            desc: 'On a shore tile, deals +20% damage and takes 25% less damage.',
+            desc: 'On coastal land, deals 20% more damage and takes 25% less.',
         },
         leaders: [
             { name: 'Tô Lâm', mods: { effMult: 0.95 } }, // Doi Moi Military
@@ -436,7 +436,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'bunker_buster',
             label: 'Bunker Buster',
-            desc: '+50% damage versus high-value structures (Government, Barracks, Port, Militia HQ).',
+            desc: 'Deals 50% more damage to Governments, Barracks, Ports and Militia HQs.',
         },
         leaders: [
             { name: 'Keir Starmer', mods: { goldMult: 1.04 } }, // Treasury First
@@ -459,7 +459,7 @@ export const FACTIONS = [
         signatureL3: {
             id: 'aegis_aura',
             label: 'Aegis Aura',
-            desc: 'Friendly structures within 3 hex take 15% less damage — a walking shield.',
+            desc: 'Your units within three hexes take 15% less damage.',
         },
         leaders: [
             { name: 'Giorgia Meloni', mods: { dealtMult: 1.05 } }, // Assertive Doctrine

@@ -1,4 +1,5 @@
 @import './src/ui/coast.css';
+@import './src/ui/guide.css';
 @import '@fontsource/orbitron/latin-700.css';
 
 @import '@fontsource/rajdhani/latin-400.css';
@@ -1161,13 +1162,13 @@ h3 {
 }
 .info-perk {
     margin-top: 6px;
-    padding: 6px 8px;
+    padding: 4px 6px;
     border-radius: 4px;
     background: rgba(0, 229, 255, 0.06);
     border: 1px solid rgba(0, 229, 255, 0.15);
-    font-size: 0.68rem !important;
-    font-family: var(--font-ui) !important;
-    color: rgba(255, 255, 255, 0.65) !important;
+    font-size: 15px;
+    font-family: var(--font-ui);
+    color: rgba(255, 255, 255, 0.65);
     line-height: 1.45;
 }
 
@@ -1353,7 +1354,7 @@ h3 {
     flex-direction: column;
     gap: 8px;
     bottom: 18px;
-    right: 278px;
+    right: calc(var(--intel-width, 250px) + 28px);
     max-width: min(260px, 25vw);
 }
 .noti {
@@ -2780,4 +2781,85 @@ h3 {
 }
 #tutorial-overlay :is(.tut-dim, .tut-ctrl, .tutorial-progress) {
     color: var(--text-dim);
+}
+
+#right-hud:has(#info-panel:not(.hidden, .panel-collapsed, .panel-floating)) #minimap-wrap:not(.panel-floating) {
+    display: none;
+}
+body:has(#right-hud #info-panel:not(.hidden, .panel-collapsed, .panel-floating)) {
+    --intel-width: clamp(282px, 23vw, 340px);
+}
+#right-hud:has(#info-panel:not(.hidden, .panel-collapsed, .panel-floating)) {
+    width: var(--intel-width);
+}
+#info-panel:not(.panel-collapsed) {
+    max-height: 100%;
+    padding: 11px;
+    gap: 8px;
+    overflow: hidden;
+}
+#info-panel:not(.panel-collapsed) #info-content {
+    min-height: 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #456d75 transparent;
+}
+#info-panel:not(.panel-collapsed) .info-actions {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+}
+#info-panel .action-btn {
+    font-size: 12px;
+    letter-spacing: 0.3px;
+    padding: 7px 3px;
+}
+#info-panel #rush-btn,
+#info-panel #clear-target-btn {
+    grid-column: span 2;
+}
+#info-panel #info-content h4,
+#build-tooltip h4 {
+    font-family: Rajdhani, sans-serif;
+    font-size: 18px;
+    line-height: 1.04;
+    letter-spacing: 0.4px;
+}
+#info-panel #info-content p {
+    font:
+        500 15px/1.2 Rajdhani,
+        sans-serif;
+    margin: 3px 0;
+}
+#info-panel #info-content .info-perk {
+    color: #eef0e4;
+}
+#info-content .info-card-stats {
+    padding: 5px 0;
+    gap: 3px;
+}
+#info-panel #info-content .info-perk b {
+    color: #ffbf81;
+}
+#build-mode-banner {
+    background: #0d2430f5;
+    color: #f5edda;
+    letter-spacing: 0;
+    font:
+        600 16px/1.15 Rajdhani,
+        sans-serif;
+    max-width: calc(100vw - 510px);
+    white-space: normal;
+    text-align: center;
+    pointer-events: none;
+}
+#build-mode-banner b {
+    color: #ffbf81;
+}
+#build-mode-banner .dim {
+    font-size: 14px;
+}
+#build-mode-banner #placement-tip.ready {
+    color: #7bffd7;
 }

@@ -42,7 +42,8 @@
             <canvas id="duel-board" class="hidden"></canvas>
             <div id="duel-hud" class="hidden">
                 <header class="glass">
-                    <b id="duel-economy"></b><button id="duel-center" class="option-btn">Center</button
+                    <b id="duel-economy"></b><button class="option-btn" id="duel-guide">Guide</button
+                    ><button id="duel-center" class="option-btn">Center</button
                     ><button class="option-btn" id="duel-surrender">Surrender</button>
                 </header>
                 <aside id="duel-cards" class="glass"></aside>
@@ -109,6 +110,7 @@
                             <path d="M2 4Q8 3 12 6Q16 3 22 4V20Q16 19 12 21Q8 19 2 20ZM12 6V21" /></svg
                         >How to play
                     </button>
+                    <button class="open-reference">Field guide</button>
                     <button id="settings-btn-home">
                         <svg viewBox="0 0 24 24" aria-hidden="true">
                             <path d="M2 6H5M10 6H22M2 18H14M19 18H22" />
@@ -176,15 +178,15 @@
                                 <div class="fb-col">
                                     <h4 class="fb-h4">LEADER PERK</h4>
                                     <p id="fb-leader-lore" class="fb-lore"></p>
-                                    <ul id="fb-leader" class="fb-list"></ul>
                                 </div>
                                 <div class="fb-col fb-su">
+                                    <button class="open-reference guide-trigger">All 6 units ›</button>
                                     <h4 class="fb-h4">SIGNATURE UNIT</h4>
                                     <p id="fb-special" class="fb-para"></p>
                                 </div>
                             </div>
                             <div class="fb-leader-card">
-                                <div id="fb-portrait" class="fb-portrait" aria-hidden="true"></div>
+                                <div id="fb-portrait" class="fb-portrait"></div>
                                 <div>
                                     <div id="fb-lname" class="fb-lname"></div>
                                     <p id="fb-merged" class="fb-merged">
@@ -532,33 +534,25 @@
                 <div id="side-panel" class="glass hud-panel">
                     <h3>ECONOMY</h3>
                     <div class="build-group">
-                        <button class="build-btn" data-type="G" title="[1] Government: Expand Borders">
+                        <button class="build-btn" data-type="G">
                             <div class="shortcut-tag">1</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Gov</div>
                             <div class="cost">$1525</div>
                         </button>
-                        <button class="build-btn" data-type="MF" title="[2] Missile Factory: Production">
+                        <button class="build-btn" data-type="MF">
                             <div class="shortcut-tag">2</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Factory</div>
                             <div class="cost">$230</div>
                         </button>
-                        <button
-                            class="build-btn"
-                            data-type="TH"
-                            title="[3] Trade Hub: non-combat economy. Income scales with friendly Govs (and Ports at L3). Rewards a wide connected empire."
-                        >
+                        <button class="build-btn" data-type="TH">
                             <div class="shortcut-tag">3</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Trade</div>
                             <div class="cost">$425</div>
                         </button>
-                        <button
-                            class="build-btn"
-                            data-type="PT"
-                            title="[4] Port: coastal land, sea influence + sea-trade gold, supplies navy"
-                        >
+                        <button class="build-btn" data-type="PT">
                             <div class="shortcut-tag">4</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Port</div>
@@ -567,41 +561,25 @@
                     </div>
                     <h3>DEFENSE</h3>
                     <div class="build-group">
-                        <button
-                            class="build-btn"
-                            data-type="AAS"
-                            title="[5] Anti-Air System: intercepts incoming missiles"
-                        >
+                        <button class="build-btn" data-type="AAS">
                             <div class="shortcut-tag">5</div>
                             <div class="icon" aria-hidden="true"></div>
-                            <div class="name">AAS</div>
+                            <div class="name">Anti-Air</div>
                             <div class="cost">$205</div>
                         </button>
-                        <button
-                            class="build-btn"
-                            data-type="EW"
-                            title="[6] EW Jammer: soft-kill defense. Reduces damage from incoming interceptable missiles in range. L3 has a chance to fully spoof."
-                        >
+                        <button class="build-btn" data-type="EW">
                             <div class="shortcut-tag">6</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">EW Jam</div>
                             <div class="cost">$375</div>
                         </button>
-                        <button
-                            class="build-btn"
-                            data-type="BUNK"
-                            title="[7] Bunker: pure HP wall. No attack, no income — soaks damage to anchor chokepoints. Lv3 takes 25% less damage."
-                        >
+                        <button class="build-btn" data-type="BUNK">
                             <div class="shortcut-tag">7</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Bunker</div>
                             <div class="cost">$300</div>
                         </button>
-                        <button
-                            class="build-btn"
-                            data-type="RC"
-                            title="[8] Recon Outpost: cheap fog-breaker. Huge vision, fragile. Counters stealth & ambush."
-                        >
+                        <button class="build-btn" data-type="RC">
                             <div class="shortcut-tag">8</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Recon</div>
@@ -610,54 +588,52 @@
                     </div>
                     <h3>OFFENSE</h3>
                     <div class="build-group">
-                        <button class="build-btn" data-type="RL" title="[9] Rocket Launcher: standard strike building">
+                        <button class="build-btn" data-type="RL">
                             <div class="shortcut-tag">9</div>
                             <div class="icon" aria-hidden="true"></div>
-                            <div class="name">RL</div>
+                            <div class="name">Rocket</div>
                             <div class="cost">$225</div>
                         </button>
-                        <button class="build-btn" data-type="AB" title="[0] Air Base: Heavy Interceptable Strike">
+                        <button class="build-btn" data-type="AB">
                             <div class="shortcut-tag">0</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Air Base</div>
                             <div class="cost">$350</div>
                         </button>
-                        <button
-                            class="build-btn"
-                            data-type="ICBM"
-                            title="[I] ICBM Silo: strategic finisher. $5000, 90s recharge, 2500 dmg with 100% adjacent splash. Only Lv3 AAS / Lv3 AF can intercept."
-                        >
+                        <button class="build-btn" data-type="ICBM">
                             <div class="shortcut-tag">I</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">ICBM</div>
                             <div class="cost">$5000</div>
                         </button>
-                        <button
-                            class="build-btn"
-                            data-type="SU"
-                            title="[F2] Signature: faction-unique glass cannon. L3 doctrine depends on your nation — hover the unit to see active bonus."
-                        >
-                            <div class="shortcut-tag">F2</div>
-                            <div class="icon" aria-hidden="true"></div>
-                            <div class="name">Sig</div>
-                            <div class="cost">$158</div>
+                        <button id="battle-guide" class="guide-trigger">
+                            <svg
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                stroke-width="2"
+                                width="18"
+                                height="18"
+                            >
+                                <path d="M2 4Q8 3 12 6Q16 3 22 4V20Q16 19 12 21Q8 19 2 20ZM12 6V21" /></svg
+                            >Guide
                         </button>
                     </div>
                     <h3>GROUND</h3>
                     <div class="build-group">
-                        <button class="build-btn" data-type="B" title="[F3] Barracks: Ground Troops, Supply Hub">
+                        <button class="build-btn" data-type="B">
                             <div class="shortcut-tag">F3</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Barracks</div>
                             <div class="cost">$425</div>
                         </button>
-                        <button class="build-btn" data-type="M" title="[F4] Militia: Disrupt Enemy Ground">
+                        <button class="build-btn" data-type="M">
                             <div class="shortcut-tag">F4</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Militia</div>
                             <div class="cost">$135</div>
                         </button>
-                        <button class="build-btn" data-type="D" title="[F6] Drone: Saturation Fire">
+                        <button class="build-btn" data-type="D">
                             <div class="shortcut-tag">F6</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Drone</div>
@@ -666,37 +642,39 @@
                     </div>
                     <h3>NAVY <span class="dim" style="font-size: 0.7em">(water)</span></h3>
                     <div class="build-group">
-                        <button
-                            class="build-btn"
-                            data-type="CV"
-                            title="[F7] Carrier Group: naval air-projection. Long range, multi-sortie volleys. Built on owned water. L3 adds a stealth sortie."
-                        >
+                        <button class="build-btn" data-type="CV">
                             <div class="shortcut-tag">F7</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Carrier</div>
                             <div class="cost">$700</div>
                         </button>
-                        <button class="build-btn" data-type="DDG" title="[F8] Destroyer: anti-ship missiles (sea)">
+                        <button class="build-btn" data-type="DDG">
                             <div class="shortcut-tag">F8</div>
                             <div class="icon" aria-hidden="true"></div>
-                            <div class="name">DDG</div>
+                            <div class="name">Destroyer</div>
                             <div class="cost">$270</div>
                         </button>
-                        <button class="build-btn" data-type="AF" title="[F9] Aegis (sea): intercept, sea AA">
+                        <button class="build-btn" data-type="AF">
                             <div class="shortcut-tag">F9</div>
                             <div class="icon" aria-hidden="true"></div>
                             <div class="name">Aegis</div>
                             <div class="cost">$250</div>
                         </button>
-                        <button class="build-btn" data-type="SSG" title="[F10] Cruise sub: heavy cruise strike">
+                        <button class="build-btn" data-type="SSG">
                             <div class="shortcut-tag">F10</div>
                             <div class="icon" aria-hidden="true"></div>
-                            <div class="name">SSG</div>
+                            <div class="name">Sub</div>
                             <div class="cost">$430</div>
                         </button>
                     </div>
                     <h3 id="national-title">NATIONAL UNITS</h3>
                     <div class="build-group" id="faction-build-group">
+                        <button class="build-btn" data-type="SU">
+                            <div class="shortcut-tag">F2</div>
+                            <div class="icon" aria-hidden="true"></div>
+                            <div class="name">Sig</div>
+                            <div class="cost">$158</div>
+                        </button>
                         <button
                             class="build-btn faction-slot"
                             id="fbtn-eco"
@@ -759,12 +737,16 @@
                     <!-- INFO PANEL -->
                     <div id="info-panel" class="glass hud-panel hidden">
                         <div id="info-content"></div>
-                        <button id="rush-btn" class="action-btn rush-btn hidden">RUSH</button>
-                        <button id="upgrade-btn" class="action-btn hidden">UPGRADE</button>
-                        <button id="upgrade-all-btn" class="action-btn upgrade-all-btn hidden">UPGRADE ALL [U]</button>
-                        <button id="demolish-btn" class="action-btn demolish-btn hidden">DEMOLISH</button>
-                        <button id="clear-target-btn" class="action-btn hidden">CLEAR TARGET</button>
-                        <button id="close-info" class="action-btn">CLOSE</button>
+                        <div class="info-actions">
+                            <button id="rush-btn" class="action-btn rush-btn hidden">RUSH</button>
+                            <button id="upgrade-btn" class="action-btn hidden">UPGRADE</button>
+                            <button id="upgrade-all-btn" class="action-btn upgrade-all-btn hidden">
+                                UPGRADE ALL [U]
+                            </button>
+                            <button id="demolish-btn" class="action-btn demolish-btn hidden">DEMOLISH</button>
+                            <button id="clear-target-btn" class="action-btn hidden">CLEAR TARGET</button>
+                            <button id="close-info" class="action-btn">CLOSE</button>
+                        </div>
                     </div>
 
                     <!-- MINIMAP -->

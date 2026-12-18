@@ -57,95 +57,8 @@ export const GAME_CONFIG = {
     /** 0-based index into `UNIT_STATS.G.levels` (2 = G3, max Government tier; matches spawn influence radius). */
     STARTER_GOV_LEVEL: 2,
     MAX_PARTICLES: 400,
-    // Auto-target: reduce overkill on one tile by treating in-flight shots as committed damage.
-    // Interceptable projectiles count at a fraction (AA may shoot them down).
-    AUTO_TARGET_USE_PENDING_DAMAGE: true,
-    AUTO_TARGET_INTERCEPT_PENDING_MULT: 0.75,
-    AUTO_TARGET_OVERKILL_BUFFER_HP: 14,
-    AUTO_TARGET_FALLBACK_WHEN_ALL_SATURATED: true,
-    /** Linear falloff for pending damage: at 0 remaining travel px weight is 1; at/above this distance weight is 0. 0 = treat all in-flight damage as full (legacy). */
-    AUTO_TARGET_PENDING_ETA_MAX_DIST_PX: 2400,
-    /** Per projectile `type` (see spawnProjectile): max allied shots of that type in flight to the same enemy hex before auto-target prefers another structure. 0 = no cap for that type. */
-    AUTO_TARGET_MAX_INBOUND_BY_PROJECTILE_TYPE: {
-        rocket: 6,
-        airstrike: 2,
-        /** Naval cruise / anti-ship (DDG) — keep undertuned saturation vs land RL. */
-        navy: 4,
-        cruise: 2,
-        drone: 7,
-        ground: 2,
-        militia: 3,
-    },
-    /** @deprecated Superseded by `AUTO_TARGET_SCORE.DIST_PER_HEX` (continuous distance in pick score). */
-    AUTO_TARGET_DISTANCE_TIE_HEXES: 2,
-    AUTO_TARGET_STRUCT_WEIGHT: {
-        G: 100,
-        MF: 85,
-        AB: 45,
-        RL: 40,
-        /** Port — economy + sea influence, juicy mid-priority target on shore. */
-        PT: 70,
-        /** Navy — for tie-break; fleet combat uses targeting logic in game.js */
-        SSG: 25,
-        DDG: 24,
-        AAS: 35,
-        AF: 33,
-        B: 28,
-        D: 22,
-        SU: 21,
-        M: 18,
-        BUNK: 8,
-        RC: 12,
-        TH: 50,
-        EW: 38,
-        CV: 55,
-        ICBM: 95,
-    },
-    /**
-     * Optional per-**source** structure type weights: `bySource[RL|AB][G|MF|…]`.
-     * Omitted source types and missing keys fall back to `AUTO_TARGET_STRUCT_WEIGHT`.
-     */
-    AUTO_TARGET_STRUCT_WEIGHT_BY_SOURCE: {
-        // Example: RL: { G: 100, MF: 90 },
-    },
-    /**
-     * Scored auto-pick: higher = better. Distance + spread/finish + peer spread + layer; missile-smart stack still first.
-     * (intervalEff: any damage → slower fire — use FULL_HP_SPREAD to also chip fresh buildings.)
-     */
-    AUTO_TARGET_SCORE: {
-        /** Score per hex closer to this launcher than the farthest in-range candidate. */
-        DIST_PER_HEX: 8000,
-        /** Multiply `AUTO_TARGET_STRUCT_WEIGHT` (and BY_SOURCE) into the same score range as distance. */
-        STRUCT_MULT: 110,
-        /**
-         * Per other same-type friendly launcher already on this hex this tick (alloc) or on manual `structure.target` (peers excl. self).
-         * Large value discourages 50 launchers piling the same place while inbound cap covers mixed types.
-         */
-        PEER_SAME_TYPE: 24_000,
-        /** Up to this much extra score to finish off low-HP (hpRatio = hp/maxHp, lower → higher score). */
-        FINISH_LOW_HPRATIO: 9_000,
-        /** If essentially full HP, add this to spread *intervalEff* slows onto more buildings. */
-        FULL_HP_SPREAD: 11_000,
-    },
-    /**
-     * MTG-style layers for future land vs navy: only applies when a side is "sea" (Navy type or `stats.autoTargetLayer` / water tile).
-     * Same layer gets SAME_LAYER_BONUS; cross gets penalties (negative in score = avoid).
-     */
-    AUTO_TARGET_LAYER: {
-        /** Both sea or both land — undertuned: fleet vs fleet / land vs land. */
-        SAME_LAYER_BONUS: 36_000,
-        /** Land→sea (e.g. RL vs ship); cancelled if `NAVY_COASTAL_LAND_EXCEPT_HEX` in game.js. */
-        LAND_TO_SEA_PENALTY: -40_000,
-        /** Sea→land (e.g. destroyer vs coastal base). */
-        SEA_TO_LAND_PENALTY: -30_000,
-    },
-    // Missile-starved: prioritize targets (incoming shooters > enemy DPS > Gov > AAS/MF) and RL/AB fire order.
-    MISSILE_SMART_PRIORITY: true,
-    // When true, only apply smart targeting / launcher ordering if missiles < total demand from ready RL+AB this tick.
-    MISSILE_SMART_STARVED_ONLY: false,
-    /** In missileTargetPriority, add this to priority if the enemy tile fired within the last N ms (active threat). */
-    MISSILE_RECENT_FIRE_MS: 3000,
-    MISSILE_RECENT_FIRE_PRIORITY_BONUS: 75_000,
+    // Stop opening new volleys at this many allied shots in flight. One burst stays intact.
+    AUTO_INBOUND_LIMIT: 8,
     // Initial build cooldowns: time (ms) before a newly built structure can act for the first time.
     // lastAction is set to (gameTime + cooldown - interval) so the first action fires at T + cooldown.
     BUILD_COOLDOWNS: {
@@ -218,12 +131,6 @@ export const GAME_CONFIG = {
     /** ICBM projectiles can only be intercepted by Lv3 AAS or Lv3 AF (Aegis BMD). Smaller AA cannot reach. */
     ICBM_REQUIRES_L3_INTERCEPTOR: true,
     // --- Navy ---
-    /** In missileTargetPriority: DDG/SSG add this when target is an enemy **naval** (sea) unit. */
-    NAVY_FIRST_TARGET_BONUS: 310_000,
-    /** In missileTargetPriority: land-based RL/AB with missile-smart de-prioritize “deep” enemy navy. */
-    NAVY_LAND_DEPRIOR_PENALTY: 620_000,
-    /** If enemy navy is within this (hex) of your **buildable** land, no deprioritization. */
-    NAVY_COASTAL_LAND_EXCEPT_HEX: 2,
     /** All Destroyers: base damage multiplier vs enemy naval targets — gives DDG a clear "anti-ship" identity. */
     DDG_ANTISHIP_DMG_MULT: 1.25,
     /** DDG3: with another friendly **navy** (DDG/AF/SSG) in 3 hexes, additional damage vs **enemy** ships only. */
@@ -232,9 +139,9 @@ export const GAME_CONFIG = {
     SSG3_BASTION_DMG_MULT: 1.25,
     /** AF3: +intercept range (hex) vs interceptable shots **from** enemy **naval** structure tiles. */
     AF3_NAVY_ORIGIN_RANGE: 2,
-    /** On intercept: mark shooter tile; navy strikers prefer that hex briefly. */
+    /** Aegis III marks the shooter for fleet fire. */
     NAVY_ILLUM_MS: 4_000,
-    NAVY_ILLUM_TIE_BONUS: 8,
+
     // --- Port ---
     /** Owned shore-water + open-sea tiles within a friendly Port's radius earn this $/s per Port level slot (see UNIT_STATS.PT). Stacks like Gov gold (highest first, then halving). */
     PORT_GOLD_DIMINISH: true,
@@ -505,9 +412,9 @@ export const UNIT_STATS = {
     TH: {
         name: "Trade Hub",
         levels: [
-            { id: "TH1", hp: 220, cost: 425, vision: 4, tradeBase: 0.40, tradePerGov: 0.30, tradePerPort: 0.0 },
-            { id: "TH2", hp: 520, cost: 700, vision: 5, tradeBase: 0.60, tradePerGov: 0.40, tradePerPort: 0.0 },
-            { id: "TH3", hp: 1180, cost: 1100, vision: 6, tradeBase: 0.90, tradePerGov: 0.50, tradePerPort: 0.30, tradeGovBonus: 0.05 }
+            { id: "TH1", hp: 220, cost: 425, vision: 4, tradeBase: 1.8, tradePerGov: 0.30, tradePerPort: 0.0 },
+            { id: "TH2", hp: 520, cost: 700, vision: 5, tradeBase: 3.1, tradePerGov: 0.40, tradePerPort: 0.0 },
+            { id: "TH3", hp: 1180, cost: 1100, vision: 6, tradeBase: 4.8, tradePerGov: 0.50, tradePerPort: 0.30, tradeGovBonus: 0.05 }
         ]
     },
     /**
@@ -540,7 +447,7 @@ export const UNIT_STATS = {
         ]
     },
     /**
-     * ICBM Silo — strategic finisher. Single-tier. Massive cost, very long interval, global range.
+     * ICBM Silo — strategic finisher. Three tiers. Massive cost, very long interval, global range.
      * Single warhead with 100% splash to all adjacent hexes — devastates dense clusters.
      * Interceptable ONLY by Lv3 AAS / Lv3 AF (gated by `isIcbmProjectile` in checkInterception()).
      * Designed as a late-game Blitz / Regime-Change closer, not an early-build pressure tool.
@@ -548,7 +455,9 @@ export const UNIT_STATS = {
     ICBM: {
         name: "ICBM Silo",
         levels: [
-            { id: "ICBM", hp: 800, range: 99, damage: 2500, cost: 5000, interval: 90000, missilesPerShot: 5, projectiles: 1, interceptable: true, projectileSpeed: 2.6, vision: 7, icbm: true }
+            { id: "ICBM1", hp: 800, range: 99, damage: 1900, cost: 5000, interval: 90000, missilesPerShot: 5, projectiles: 1, interceptable: true, projectileSpeed: 2.6, vision: 7, icbm: true },
+            { id: "ICBM2", hp: 1050, range: 99, damage: 2200, cost: 5600, interval: 82000, missilesPerShot: 5, projectiles: 1, interceptable: true, projectileSpeed: 2.8, vision: 8, icbm: true },
+            { id: "ICBM3", hp: 1350, range: 99, damage: 2500, cost: 6200, interval: 75000, missilesPerShot: 5, projectiles: 1, interceptable: true, projectileSpeed: 3, vision: 9, icbm: true }
         ]
     }
 };
