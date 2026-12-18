@@ -8,12 +8,9 @@
             name="description"
             content="RocketIO is a real-time hex-grid strategy game: command one of 14 world powers, each with unique units and doctrines, across skirmish and campaign battles of missiles, economy and interception."
         />
-        <meta name="theme-color" content="#00e5ff" />
-        <!-- Inline SVG favicon (rocket motif) — no binary asset required -->
-        <link
-            rel="icon"
-            href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230a0e17'/%3E%3Cpath d='M16 4c4 3 6 7 6 12 0 3-1 5-2 7l-4-3-4 3c-1-2-2-4-2-7 0-5 2-9 6-12z' fill='%2300e5ff'/%3E%3Ccircle cx='16' cy='13' r='2.2' fill='%230a0e17'/%3E%3Cpath d='M13 23l-2 4 3-1.5M19 23l2 4-3-1.5' fill='%23ff5252'/%3E%3C/svg%3E"
-        />
+        <meta name="theme-color" content="#102333" />
+        <link rel="icon" href="/assets/signal.svg" />
+        <link rel="preload" href="/assets/watch.webp" as="image" />
         <!-- Open Graph / social preview -->
         <meta property="og:type" content="website" />
         <meta property="og:title" content="RocketIO — Modern Warfare Hex Strategy" />
@@ -32,7 +29,7 @@
              show a clean notice instead of a broken layout (CSS-only, never seen on desktop). -->
         <div id="viewport-guard">
             <div class="vg-card">
-                <div class="vg-logo">ROCKET<span class="accent">IO</span></div>
+                <img class="vg-logo" src="/assets/rocketio.svg" alt="RocketIO" />
                 <p class="vg-title">Best played on desktop</p>
                 <p class="vg-sub">
                     RocketIO is built for keyboard + mouse at 1280×720 or larger. Open it on a desktop browser to
@@ -72,238 +69,261 @@
             </div>
         </section>
         <!-- ==================== HOMEPAGE ==================== -->
-        <div id="homepage">
-            <div class="stars"></div>
-            <div class="scanline-overlay"></div>
-            <div class="homepage-content">
-                <div class="logo-section">
-                    <h1 class="game-title">ROCKET<span class="accent">IO</span></h1>
-                    <p class="tagline">Hex Warfare. Total Domination.</p>
-                    <p id="offline-status" role="status" hidden></p>
+        <div id="homepage" class="coast">
+            <main id="title-screen">
+                <h1><img src="/assets/rocketio.svg" alt="RocketIO" /></h1>
+                <nav aria-label="Game modes">
+                    <button id="quick-start-btn">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path fill="currentColor" stroke="none" d="M5 2L22 12 5 22Z" />
+                        </svg>
+                        Play the guided demo
+                    </button>
+                    <button id="campaign-btn" onclick="return rocketioCampaignEntry(event);">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M3 3L12 6L21 3V14L12 22L3 14ZM3 9L12 13L21 9" />
+                        </svg>
+                        Sentinel Campaign
+                    </button>
+                    <button id="skirmish-btn">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="8" />
+                            <path d="M12 0V7M12 17V24M0 12H7M17 12H24" />
+                            <circle cx="12" cy="12" r="1" />
+                        </svg>
+                        Custom Skirmish
+                    </button>
+                    <button id="rooms-toggle">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path
+                                d="M6 22L12 7L18 22M8 17H16M6 3Q1 8 6 13M18 3Q23 8 18 13M8.5 5Q6 8 8.5 11M15.5 5Q18 8 15.5 11"
+                            />
+                            <circle cx="12" cy="8" r="1" />
+                        </svg>
+                        Private 1v1
+                    </button>
+                </nav>
+                <div class="utility">
+                    <button id="tutorial-btn">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M2 4Q8 3 12 6Q16 3 22 4V20Q16 19 12 21Q8 19 2 20ZM12 6V21" /></svg
+                        >How to play
+                    </button>
+                    <button id="settings-btn-home">
+                        <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M2 6H5M10 6H22M2 18H14M19 18H22" />
+                            <circle cx="7.5" cy="6" r="2.5" />
+                            <circle cx="16.5" cy="18" r="2.5" /></svg
+                        >Settings
+                    </button>
                 </div>
-
-                <div class="menu-card">
-                    <button type="button" id="quick-start-btn" class="play-button">▶ PLAY THE GUIDED DEMO</button>
-                    <p class="input-hint">
-                        Learn the controls, guide Ferry 6 home and uncover the missing register in ten chapters.
-                        Keyboard and mouse recommended.
-                    </p>
-                    <button id="rooms-toggle" class="tutorial-button">PRIVATE 1v1</button>
-                    <div id="room-setup" class="hidden">
-                        <p>Choose your nation and leader below. Both players need the same room server.</p>
-                        <select id="duel-map" aria-label="Room map">
-                            <option value="pangaea">Pangaea</option>
-                            <option value="inland_sea">Inland Sea</option>
-                        </select>
-                        <button class="option-btn" id="create-duel">Create room</button>
-                        <input id="invite" aria-label="Invite code" maxlength="12" placeholder="Invite code" />
-                        <button class="option-btn" id="join-duel">Join room</button>
-                        <p id="duel-error" role="status"></p>
-                    </div>
-                    <h2 class="campaign-mission-h3">CUSTOM SKIRMISH</h2>
-                    <div class="input-group">
-                        <label for="player-name">COMMANDER NAME</label>
-                        <input
-                            type="text"
-                            id="player-name"
-                            placeholder="Enter your callsign..."
-                            maxlength="16"
-                            autocomplete="off"
-                            spellcheck="false"
-                        />
-                    </div>
-
-                    <div class="input-group">
-                        <label>PLAYERS (INCLUDING YOU)</label>
-                        <div class="option-row" id="player-count-row">
-                            <button class="option-btn" data-value="2">2</button>
-                            <button class="option-btn" data-value="3">3</button>
-                            <button class="option-btn selected" data-value="4">4</button>
-                            <button class="option-btn" data-value="5">5</button>
-                            <button class="option-btn" data-value="6">6</button>
-                            <button class="option-btn" data-value="7">7</button>
+                <p id="offline-status" role="status" hidden></p>
+            </main>
+            <section id="setup" class="hidden" aria-labelledby="setup-title">
+                <header class="mode-heading">
+                    <button id="setup-back" class="back-button">Back</button>
+                    <h1 id="setup-title">Custom Skirmish</h1>
+                </header>
+                <div class="setup-columns">
+                    <div class="commander">
+                        <div class="input-group">
+                            <label for="player-name">COMMANDER NAME</label>
+                            <input
+                                type="text"
+                                id="player-name"
+                                placeholder="Enter your callsign..."
+                                maxlength="16"
+                                autocomplete="off"
+                                spellcheck="false"
+                            />
                         </div>
-                        <p id="diplomacy-player-hint" class="input-hint hidden">
-                            Peace alliances require 3+ players (1v1 has no alliance slots).
-                        </p>
-                    </div>
 
-                    <div class="input-group">
-                        <label>MAP SIZE</label>
-                        <div class="option-row" id="map-size-row">
-                            <button class="option-btn map-btn" data-value="small">
-                                <span class="opt-icon">&#9632;</span><span>Small</span>
-                            </button>
-                            <button class="option-btn map-btn selected" data-value="medium">
-                                <span class="opt-icon">&#9632;&#9632;</span><span>Medium</span>
-                            </button>
-                            <button class="option-btn map-btn" data-value="large">
-                                <span class="opt-icon">&#9632;&#9632;&#9632;</span><span>Large</span>
-                            </button>
+                        <div class="roster">
+                            <div class="input-group">
+                                <label for="faction-select">NATION</label>
+                                <select
+                                    id="faction-select"
+                                    class="menu-select"
+                                    title="Nation perks + special unit name"
+                                ></select>
+                            </div>
+                            <div class="input-group">
+                                <label for="leader-select">LEADER</label>
+                                <select
+                                    id="leader-select"
+                                    class="menu-select"
+                                    title="Stacking modifiers on top of nation"
+                                ></select>
+                            </div>
                         </div>
-                    </div>
-
-                    <div class="input-group">
-                        <label>MAP STYLE</label>
-                        <div class="option-row" id="map-style-row">
-                            <button class="option-btn selected" data-value="pangaea">Pangaea</button>
-                            <button class="option-btn" data-value="continents">Continents</button>
-                            <button class="option-btn" data-value="archipelago">Archipelago</button>
-                            <button class="option-btn" data-value="inland_sea">Inland Sea</button>
-                            <button class="option-btn" data-value="fractal">Fractal</button>
-                            <button
-                                class="option-btn"
-                                data-value="mediterranean"
-                                title="Hand-authored real-world coastline"
+                        <div id="faction-brief" class="faction-brief" aria-live="polite">
+                            <div
+                                class="fb-header"
+                                id="fb-header"
+                                style="--fb-accent: linear-gradient(120deg, #0d1524, #1a3a4a)"
                             >
-                                Mediterranean
-                            </button>
-                            <button
-                                class="option-btn"
-                                data-value="british_isles"
-                                title="Hand-authored real-world coastline"
-                            >
-                                British Isles
-                            </button>
-                            <button class="option-btn" data-value="japan" title="Hand-authored real-world coastline">
-                                Japan
-                            </button>
-                            <button
-                                class="option-btn"
-                                data-value="caribbean"
-                                title="Hand-authored real-world coastline"
-                            >
-                                Caribbean
-                            </button>
-                        </div>
-                    </div>
-
-                    <div class="input-group">
-                        <label for="faction-select">NATION · PLAYTEST ROSTER</label>
-                        <select
-                            id="faction-select"
-                            class="menu-select"
-                            title="Nation perks + special unit name"
-                        ></select>
-                    </div>
-                    <div class="input-group">
-                        <label for="leader-select">LEADER</label>
-                        <select
-                            id="leader-select"
-                            class="menu-select"
-                            title="Stacking modifiers on top of nation"
-                        ></select>
-                    </div>
-
-                    <div id="faction-brief" class="faction-brief" aria-live="polite">
-                        <div
-                            class="fb-header"
-                            id="fb-header"
-                            style="--fb-accent: linear-gradient(120deg, #0d1524, #1a3a4a)"
-                        >
-                            <div id="fb-flag" class="fb-flag" title="Faction"></div>
-                            <div class="fb-headings">
-                                <div id="fb-faction-line" class="fb-fline"></div>
-                                <div id="fb-subline" class="fb-sub"></div>
+                                <div id="fb-flag" class="fb-flag" title="Faction"></div>
+                                <div class="fb-headings">
+                                    <div id="fb-faction-line" class="fb-fline"></div>
+                                    <div id="fb-subline" class="fb-sub"></div>
+                                </div>
+                            </div>
+                            <div class="fb-body">
+                                <div class="fb-col">
+                                    <h4 class="fb-h4">NATION TRAITS</h4>
+                                    <ul id="fb-nation" class="fb-list"></ul>
+                                </div>
+                                <div class="fb-col">
+                                    <h4 class="fb-h4">LEADER PERK</h4>
+                                    <p id="fb-leader-lore" class="fb-lore"></p>
+                                    <ul id="fb-leader" class="fb-list"></ul>
+                                </div>
+                                <div class="fb-col fb-su">
+                                    <h4 class="fb-h4">SIGNATURE UNIT</h4>
+                                    <p id="fb-special" class="fb-para"></p>
+                                </div>
+                            </div>
+                            <div class="fb-leader-card">
+                                <div id="fb-portrait" class="fb-portrait" aria-hidden="true"></div>
+                                <div>
+                                    <div id="fb-lname" class="fb-lname"></div>
+                                    <p id="fb-merged" class="fb-merged">
+                                        Combined (nation×leader) modifiers are applied in-game.
+                                    </p>
+                                </div>
                             </div>
                         </div>
-                        <div class="fb-body">
-                            <div class="fb-col">
-                                <h4 class="fb-h4">NATION TRAITS</h4>
-                                <ul id="fb-nation" class="fb-list"></ul>
-                            </div>
-                            <div class="fb-col">
-                                <h4 class="fb-h4">LEADER PERK</h4>
-                                <p id="fb-leader-lore" class="fb-lore"></p>
-                                <ul id="fb-leader" class="fb-list"></ul>
-                            </div>
-                            <div class="fb-col fb-su">
-                                <h4 class="fb-h4">SIGNATURE UNIT</h4>
-                                <p id="fb-special" class="fb-para"></p>
-                            </div>
-                        </div>
-                        <div class="fb-leader-card">
-                            <div id="fb-portrait" class="fb-portrait" aria-hidden="true"></div>
-                            <div>
-                                <div id="fb-lname" class="fb-lname"></div>
-                                <p id="fb-merged" class="fb-merged">
-                                    Combined (nation×leader) modifiers are applied in-game.
+                    </div>
+                    <div class="orders">
+                        <div id="solo-options">
+                            <div class="input-group">
+                                <label>PLAYERS (INCLUDING YOU)</label>
+                                <div class="option-row" id="player-count-row">
+                                    <button class="option-btn" data-value="2">2</button>
+                                    <button class="option-btn" data-value="3">3</button>
+                                    <button class="option-btn selected" data-value="4">4</button>
+                                    <button class="option-btn" data-value="5">5</button>
+                                    <button class="option-btn" data-value="6">6</button>
+                                    <button class="option-btn" data-value="7">7</button>
+                                </div>
+                                <p id="diplomacy-player-hint" class="input-hint hidden">
+                                    Peace alliances require 3+ players (1v1 has no alliance slots).
                                 </p>
                             </div>
+
+                            <div class="input-group">
+                                <label>MAP SIZE</label>
+                                <div class="option-row" id="map-size-row">
+                                    <button class="option-btn map-btn" data-value="small">
+                                        <span class="opt-icon">&#9632;</span><span>Small</span>
+                                    </button>
+                                    <button class="option-btn map-btn selected" data-value="medium">
+                                        <span class="opt-icon">&#9632;&#9632;</span><span>Medium</span>
+                                    </button>
+                                    <button class="option-btn map-btn" data-value="large">
+                                        <span class="opt-icon">&#9632;&#9632;&#9632;</span><span>Large</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="input-group">
+                                <label>MAP STYLE</label>
+                                <div class="option-row" id="map-style-row">
+                                    <button class="option-btn selected" data-value="pangaea">Pangaea</button>
+                                    <button class="option-btn" data-value="continents">Continents</button>
+                                    <button class="option-btn" data-value="archipelago">Archipelago</button>
+                                    <button class="option-btn" data-value="inland_sea">Inland Sea</button>
+                                    <button class="option-btn" data-value="fractal">Fractal</button>
+                                    <button
+                                        class="option-btn"
+                                        data-value="mediterranean"
+                                        title="Hand-authored real-world coastline"
+                                    >
+                                        Mediterranean
+                                    </button>
+                                    <button
+                                        class="option-btn"
+                                        data-value="british_isles"
+                                        title="Hand-authored real-world coastline"
+                                    >
+                                        British Isles
+                                    </button>
+                                    <button
+                                        class="option-btn"
+                                        data-value="japan"
+                                        title="Hand-authored real-world coastline"
+                                    >
+                                        Japan
+                                    </button>
+                                    <button
+                                        class="option-btn"
+                                        data-value="caribbean"
+                                        title="Hand-authored real-world coastline"
+                                    >
+                                        Caribbean
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="input-group">
+                                <label>DIFFICULTY</label>
+                                <div class="option-row" id="difficulty-row">
+                                    <button class="option-btn" data-value="easy">Easy</button>
+                                    <button class="option-btn selected" data-value="normal">Normal</button>
+                                    <button class="option-btn" data-value="hard">Hard</button>
+                                    <button class="option-btn" data-value="very_hard">Very Hard</button>
+                                </div>
+                            </div>
+
+                            <div class="input-group">
+                                <label>VICTORY CONDITION</label>
+                                <div class="option-row" id="victory-mode-row">
+                                    <button class="option-btn selected" data-value="conquest">Conquest</button>
+                                    <button class="option-btn" data-value="domination">Domination</button>
+                                    <button class="option-btn" data-value="regime_change">Regime Change</button>
+                                    <button class="option-btn" data-value="blitz">Blitz</button>
+                                    <button class="option-btn" data-value="last_stand">Last Stand</button>
+                                </div>
+                                <div id="victory-sub-picker" class="option-row sub-picker hidden"></div>
+                            </div>
+
+                            <button type="button" id="play-btn" class="play-button">
+                                Launch skirmish <span class="play-icon" aria-hidden="true">&#9654;</span>
+                            </button>
                         </div>
-                    </div>
-
-                    <div class="input-group">
-                        <label>DIFFICULTY</label>
-                        <div class="option-row" id="difficulty-row">
-                            <button class="option-btn" data-value="easy">Easy</button>
-                            <button class="option-btn selected" data-value="normal">Normal</button>
-                            <button class="option-btn" data-value="hard">Hard</button>
-                            <button class="option-btn" data-value="very_hard">Very Hard</button>
+                        <div id="room-setup" class="hidden">
+                            <p>Choose a map to host or enter a code to join. Both players need the same room server.</p>
+                            <select class="menu-select" id="duel-map" aria-label="Room map">
+                                <option value="pangaea">Pangaea</option>
+                                <option value="inland_sea">Inland Sea</option>
+                            </select>
+                            <button class="option-btn" id="create-duel">Create room</button>
+                            <input id="invite" aria-label="Invite code" maxlength="12" placeholder="Invite code" />
+                            <button class="option-btn" id="join-duel">Join room</button>
+                            <p id="duel-error" role="status"></p>
                         </div>
-                    </div>
-
-                    <div class="input-group">
-                        <label>VICTORY CONDITION</label>
-                        <div class="option-row" id="victory-mode-row">
-                            <button class="option-btn selected" data-value="conquest">Conquest</button>
-                            <button class="option-btn" data-value="domination">Domination</button>
-                            <button class="option-btn" data-value="regime_change">Regime Change</button>
-                            <button class="option-btn" data-value="blitz">Blitz</button>
-                            <button class="option-btn" data-value="last_stand">Last Stand</button>
-                        </div>
-                        <div id="victory-sub-picker" class="option-row sub-picker hidden"></div>
-                    </div>
-
-                    <button type="button" id="play-btn" class="play-button">
-                        <span class="play-icon">&#9654;</span> LAUNCH GAME
-                    </button>
-
-                    <button
-                        type="button"
-                        id="campaign-btn"
-                        class="play-button campaign-entry-btn"
-                        title="Ten-chapter story campaign (local progress)"
-                        onclick="return rocketioCampaignEntry(event);"
-                    >
-                        <span class="play-icon" aria-hidden="true">◈</span> SENTINEL CAMPAIGN
-                    </button>
-
-                    <div class="menu-bottom-row">
-                        <button type="button" id="tutorial-btn" class="tutorial-button">HOW TO PLAY</button>
-                        <button type="button" id="settings-btn-home" class="tutorial-button">SETTINGS</button>
                     </div>
                 </div>
-
-                <div class="version-tag">v0.3 &mdash; Land Control · Air Base · Map Styles · Victory Modes</div>
-            </div>
+            </section>
         </div>
 
-        <!-- ==================== CAMPAIGN (mission list) ==================== -->
-        <div id="campaign-screen" class="hidden">
-            <div class="stars"></div>
-            <div class="scanline-overlay"></div>
-            <div class="homepage-content">
-                <div class="logo-section">
-                    <h1 class="game-title">SENTINEL <span class="accent">OPS</span></h1>
-                    <p class="tagline" id="campaign-tagline">Ten chapters · The missing register</p>
+        <div id="campaign-screen" class="coast hidden">
+            <section class="operations" aria-labelledby="campaign-title">
+                <header class="mode-heading">
+                    <button type="button" class="back-button" id="campaign-back">Back</button>
+                    <h1 id="campaign-title">Sentinel Campaign</h1>
+                </header>
+                <p id="campaign-tagline" class="tagline">Ten chapters · The missing register</p>
+                <div id="campaign-mission-list" class="campaign-mission-list"></div>
+                <div class="menu-bottom-row">
+                    <button type="button" class="option-btn" id="save-progress">Export progress</button>
+                    <button type="button" class="option-btn" id="load-progress">Import progress</button>
+                    <input type="file" id="progress-file" accept="application/json,.json" hidden />
                 </div>
-                <div class="menu-card campaign-mission-card">
-                    <h3 class="campaign-mission-h3">SELECT OPERATION</h3>
-                    <div id="campaign-mission-list" class="campaign-mission-list"></div>
-                    <div class="menu-bottom-row">
-                        <button type="button" class="option-btn" id="save-progress">Export progress</button>
-                        <button type="button" class="option-btn" id="load-progress">Import progress</button>
-                        <input type="file" id="progress-file" accept="application/json,.json" hidden />
-                    </div>
-                    <p class="input-hint" id="progress-notice" role="status">
-                        Transfer chapter unlocks. Checkpoints stay on this device.
-                    </p>
-                </div>
-                <div class="menu-bottom-row" style="margin-top: 12px">
-                    <button type="button" id="campaign-back" class="tutorial-button">BACK</button>
-                </div>
-            </div>
+                <p class="input-hint" id="progress-notice" role="status">
+                    Transfer chapter unlocks. Checkpoints stay on this device.
+                </p>
+            </section>
         </div>
 
         <!-- ==================== TUTORIAL ==================== -->
@@ -447,7 +467,6 @@
         <!-- ==================== GAME ==================== -->
         <div id="app" class="hidden">
             <canvas id="gameCanvas"></canvas>
-            <div class="scanline-overlay game-scanlines"></div>
 
             <div id="ui-overlay">
                 <!-- TOP HUD -->
@@ -475,14 +494,24 @@
                     </div>
 
                     <div class="speed-controls">
-                        <button id="speed-pause" class="speed-btn" title="Pause (P)">⏸</button>
-                        <button id="speed-1x" class="speed-btn active" title="1x">▶</button>
-                        <button id="speed-2x" class="speed-btn" title="2x">⏩</button>
-                        <button id="speed-3x" class="speed-btn" title="3x">⏭</button>
+                        <button id="speed-pause" class="speed-btn" title="Pause (P)" aria-label="Pause">Ⅱ</button>
+                        <button id="speed-1x" class="speed-btn active" title="1x" aria-label="Normal speed">1×</button>
+                        <button id="speed-2x" class="speed-btn" title="2x" aria-label="Double speed">2×</button>
+                        <button id="speed-3x" class="speed-btn" title="3x" aria-label="Triple speed">3×</button>
                     </div>
 
                     <button id="diplomacy-btn" class="gear-button diplomacy-btn hidden" title="Diplomacy">
-                        🕊<span id="diplomacy-badge" class="diplo-badge hidden">0</span>
+                        <svg
+                            viewBox="0 0 24 24"
+                            width="17"
+                            height="17"
+                            fill="none"
+                            stroke="currentColor"
+                            stroke-width="2"
+                            aria-label="Diplomacy"
+                        >
+                            <path d="M4 23V2M4 4Q9 1 13 4T21 4V15Q17 18 13 15T4 15" /></svg
+                        ><span id="diplomacy-badge" class="diplo-badge hidden">0</span>
                     </button>
                     <button id="gear-btn" class="gear-button" title="Menu">⚙</button>
                 </div>
@@ -505,13 +534,13 @@
                     <div class="build-group">
                         <button class="build-btn" data-type="G" title="[1] Government: Expand Borders">
                             <div class="shortcut-tag">1</div>
-                            <div class="icon">🏛️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Gov</div>
                             <div class="cost">$1525</div>
                         </button>
                         <button class="build-btn" data-type="MF" title="[2] Missile Factory: Production">
                             <div class="shortcut-tag">2</div>
-                            <div class="icon">🏭</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Factory</div>
                             <div class="cost">$230</div>
                         </button>
@@ -521,7 +550,7 @@
                             title="[3] Trade Hub: non-combat economy. Income scales with friendly Govs (and Ports at L3). Rewards a wide connected empire."
                         >
                             <div class="shortcut-tag">3</div>
-                            <div class="icon">💰</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Trade</div>
                             <div class="cost">$425</div>
                         </button>
@@ -531,7 +560,7 @@
                             title="[4] Port: coastal land, sea influence + sea-trade gold, supplies navy"
                         >
                             <div class="shortcut-tag">4</div>
-                            <div class="icon">⚓</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Port</div>
                             <div class="cost">$600</div>
                         </button>
@@ -544,7 +573,7 @@
                             title="[5] Anti-Air System: intercepts incoming missiles"
                         >
                             <div class="shortcut-tag">5</div>
-                            <div class="icon">🛡️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">AAS</div>
                             <div class="cost">$205</div>
                         </button>
@@ -554,7 +583,7 @@
                             title="[6] EW Jammer: soft-kill defense. Reduces damage from incoming interceptable missiles in range. L3 has a chance to fully spoof."
                         >
                             <div class="shortcut-tag">6</div>
-                            <div class="icon">📶</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">EW Jam</div>
                             <div class="cost">$375</div>
                         </button>
@@ -564,7 +593,7 @@
                             title="[7] Bunker: pure HP wall. No attack, no income — soaks damage to anchor chokepoints. Lv3 takes 25% less damage."
                         >
                             <div class="shortcut-tag">7</div>
-                            <div class="icon">🧱</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Bunker</div>
                             <div class="cost">$300</div>
                         </button>
@@ -574,7 +603,7 @@
                             title="[8] Recon Outpost: cheap fog-breaker. Huge vision, fragile. Counters stealth & ambush."
                         >
                             <div class="shortcut-tag">8</div>
-                            <div class="icon">🛰️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Recon</div>
                             <div class="cost">$175</div>
                         </button>
@@ -583,13 +612,13 @@
                     <div class="build-group">
                         <button class="build-btn" data-type="RL" title="[9] Rocket Launcher: standard strike building">
                             <div class="shortcut-tag">9</div>
-                            <div class="icon">🚀</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">RL</div>
                             <div class="cost">$225</div>
                         </button>
                         <button class="build-btn" data-type="AB" title="[0] Air Base: Heavy Interceptable Strike">
                             <div class="shortcut-tag">0</div>
-                            <div class="icon">✈️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Air Base</div>
                             <div class="cost">$350</div>
                         </button>
@@ -599,7 +628,7 @@
                             title="[I] ICBM Silo: strategic finisher. $5000, 90s recharge, 2500 dmg with 100% adjacent splash. Only Lv3 AAS / Lv3 AF can intercept."
                         >
                             <div class="shortcut-tag">I</div>
-                            <div class="icon">☢️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">ICBM</div>
                             <div class="cost">$5000</div>
                         </button>
@@ -609,7 +638,7 @@
                             title="[F2] Signature: faction-unique glass cannon. L3 doctrine depends on your nation — hover the unit to see active bonus."
                         >
                             <div class="shortcut-tag">F2</div>
-                            <div class="icon">🎯</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Sig</div>
                             <div class="cost">$158</div>
                         </button>
@@ -618,19 +647,19 @@
                     <div class="build-group">
                         <button class="build-btn" data-type="B" title="[F3] Barracks: Ground Troops, Supply Hub">
                             <div class="shortcut-tag">F3</div>
-                            <div class="icon">🪖</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Barracks</div>
                             <div class="cost">$425</div>
                         </button>
                         <button class="build-btn" data-type="M" title="[F4] Militia: Disrupt Enemy Ground">
                             <div class="shortcut-tag">F4</div>
-                            <div class="icon">🔫</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Militia</div>
                             <div class="cost">$135</div>
                         </button>
                         <button class="build-btn" data-type="D" title="[F6] Drone: Saturation Fire">
                             <div class="shortcut-tag">F6</div>
-                            <div class="icon">🚁</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Drone</div>
                             <div class="cost">$155</div>
                         </button>
@@ -643,30 +672,30 @@
                             title="[F7] Carrier Group: naval air-projection. Long range, multi-sortie volleys. Built on owned water. L3 adds a stealth sortie."
                         >
                             <div class="shortcut-tag">F7</div>
-                            <div class="icon">🛩️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Carrier</div>
                             <div class="cost">$700</div>
                         </button>
                         <button class="build-btn" data-type="DDG" title="[F8] Destroyer: anti-ship missiles (sea)">
                             <div class="shortcut-tag">F8</div>
-                            <div class="icon">🛳️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">DDG</div>
                             <div class="cost">$270</div>
                         </button>
                         <button class="build-btn" data-type="AF" title="[F9] Aegis (sea): intercept, sea AA">
                             <div class="shortcut-tag">F9</div>
-                            <div class="icon">📡</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">Aegis</div>
                             <div class="cost">$250</div>
                         </button>
                         <button class="build-btn" data-type="SSG" title="[F10] Cruise sub: heavy cruise strike">
                             <div class="shortcut-tag">F10</div>
-                            <div class="icon">🫧</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">SSG</div>
                             <div class="cost">$430</div>
                         </button>
                     </div>
-                    <h3 id="national-title">NATIONAL <span class="dim" style="font-size: 0.7em">(faction)</span></h3>
+                    <h3 id="national-title">NATIONAL UNITS</h3>
                     <div class="build-group" id="faction-build-group">
                         <button
                             class="build-btn faction-slot"
@@ -675,7 +704,7 @@
                             title="Faction Economy"
                         >
                             <div class="shortcut-tag">·</div>
-                            <div class="icon">💼</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">—</div>
                             <div class="cost">—</div>
                         </button>
@@ -686,7 +715,7 @@
                             title="Faction Defense"
                         >
                             <div class="shortcut-tag">·</div>
-                            <div class="icon">🛡️</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">—</div>
                             <div class="cost">—</div>
                         </button>
@@ -697,7 +726,7 @@
                             title="Faction Offense"
                         >
                             <div class="shortcut-tag">·</div>
-                            <div class="icon">💥</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">—</div>
                             <div class="cost">—</div>
                         </button>
@@ -708,7 +737,7 @@
                             title="Faction Ground"
                         >
                             <div class="shortcut-tag">·</div>
-                            <div class="icon">🪖</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">—</div>
                             <div class="cost">—</div>
                         </button>
@@ -719,7 +748,7 @@
                             title="Faction Navy (water)"
                         >
                             <div class="shortcut-tag">·</div>
-                            <div class="icon">⚓</div>
+                            <div class="icon" aria-hidden="true"></div>
                             <div class="name">—</div>
                             <div class="cost">—</div>
                         </button>
@@ -839,14 +868,16 @@
                 <div class="tutorial-backdrop"></div>
                 <div class="tutorial-container glass campaign-briefing-box">
                     <div id="radio-credit"></div>
-                    <button type="button" class="option-btn hidden read-radio" id="read-briefing">
-                        Read briefing aloud
-                    </button>
-                    <h2 id="campaign-briefing-title" class="campaign-briefing-h2">BRIEFING</h2>
-                    <div id="campaign-briefing-body" class="campaign-briefing-body"></div>
-                    <button type="button" id="campaign-briefing-begin" class="play-button" style="margin-top: 16px">
-                        <span class="play-icon">&#9654;</span> BEGIN OP
-                    </button>
+                    <div class="transcript">
+                        <button type="button" class="option-btn hidden read-radio" id="read-briefing">
+                            Read briefing aloud
+                        </button>
+                        <h2 id="campaign-briefing-title" class="campaign-briefing-h2">BRIEFING</h2>
+                        <div id="campaign-briefing-body" class="campaign-briefing-body"></div>
+                        <button type="button" id="campaign-briefing-begin" class="play-button" style="margin-top: 16px">
+                            <span class="play-icon">&#9654;</span> Begin operation
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>

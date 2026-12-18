@@ -1,5 +1,5 @@
 // Home menu / UI copy: banners, leader flavor text. Logic stays in factions.js.
-import { FACTIONS, getFaction, getSpecialUnitIcon } from '../data/factions.js';
+import { FACTIONS, getFaction } from '../data/factions.js';
 
 // Original monograms for the in-game cards. Never load a third-party portrait.
 export function leaderInsignia(fi, li) {
@@ -63,11 +63,9 @@ export function getSpecialUnitBlurb(faction) {
         typeof faction === 'object' && faction != null && faction.specialName
             ? faction
             : getFaction(typeof faction === 'number' ? faction : 0);
-    const idx = typeof faction === 'number' ? faction : FACTIONS.indexOf(s);
-    const icon = getSpecialUnitIcon(idx);
     const sig = s.signatureL3;
     const sigLine = sig ? `Lv3 "${sig.label}" — ${sig.desc}` : 'Lv3 — area jam in range.';
-    return `${s.specialName} ${icon} · Signature slot\n${sigLine}`;
+    return `${s.specialName}\n${sigLine}`;
 }
 
 /** 3 short flavor lines per faction, parallel to `leaders[]`. UI lists the

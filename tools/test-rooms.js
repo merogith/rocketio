@@ -19,8 +19,8 @@ async function player(name) {
         console.error(err.message);
     });
     await page.goto(origin);
-    await page.fill('#player-name', name);
     await page.click('#rooms-toggle');
+    await page.fill('#player-name', name);
     return page;
 }
 try {

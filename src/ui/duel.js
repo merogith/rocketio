@@ -1,5 +1,6 @@
 import { Game } from '../core/game.js';
 import { HexGrid, Camera } from '../core/hexGrid.js';
+import { unitMark } from '../render/marks.js';
 import { Renderer } from '../render/renderer.js';
 import { DUEL_MAPS, PROTOCOL } from '../data/duels.js';
 import { UNIT_STATS, GAME_CONFIG } from '../core/constants.js';
@@ -66,6 +67,8 @@ export function initDuel() {
     }
     function connect(type) {
         if (ws && ws.readyState < 2) return;
+        if (location.protocol === 'file:')
+            return error('Private matches need the room server. Open the game from the server to host or join.');
         const profile = {
             name: el('player-name').value,
             factionId: Number(el('faction-select').value),
@@ -200,6 +203,7 @@ export function initDuel() {
                 (id === 'SU' ? f.specialName : def.name) +
                 (national ? ' · ' + national.category.toUpperCase() : '') +
                 (def.levels[0].vision ? ' · Vision ' + def.levels[0].vision : '');
+            b.insertAdjacentHTML('afterbegin', unitMark(id));
             b.onclick = () => selectBuild(id);
             cards.append(b);
         }
@@ -299,6 +303,7 @@ export function initDuel() {
         const result = state.phase === 'result';
         const p = state.players[state.seat - 1];
         const seconds = Math.ceil(state.remaining / 1000);
+        panel.toggleAttribute('data-loss', result && state.winner !== state.seat);
         visible('duel-panel', !live);
         visible('duel-hud', live);
         visible('duel-board', !!state.self);
@@ -409,7 +414,6 @@ export function initDuel() {
             order('upgrade', game.selectedTile);
         }
     });
-    el('rooms-toggle').onclick = () => el('room-setup').classList.toggle('hidden');
     el('create-duel').onclick = () => connect('create');
     el('join-duel').onclick = () => connect('join');
     el('duel-ready').onclick = () => send({ type: 'ready' });

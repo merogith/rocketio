@@ -14,6 +14,7 @@ import { Hex, HexGrid, Camera } from './core/hexGrid.js';
 import { getRealWorldMap, parseTemplate } from './data/realWorldMaps.js';
 import { Game } from './core/game.js';
 import { beginRecording, exportRecording, issue } from './core/commands.js';
+import { unitMark } from './render/marks.js';
 import { Renderer } from './render/renderer.js';
 import {
     UNIT_STATS,
@@ -24,7 +25,7 @@ import {
     DIPLOMACY,
     govGoldBandLinesHtml,
 } from './core/constants.js';
-import { getFactionSignatureL3, getSpecialUnitName, getSpecialUnitIcon } from './data/factions.js';
+import { getFactionSignatureL3, getSpecialUnitName } from './data/factions.js';
 import { FACTION_UNITS_BY_CODE, FACTION_UNIT_STATS } from './data/factionUnits.js';
 import { TUTORIAL_PAGES } from './ui/tutorial.js';
 import { capture, saveCheckpoint, readCheckpoint, clearCheckpoint, restore } from './data/checkpoint.js';
@@ -38,6 +39,7 @@ import {
 } from './data/campaignProgress.js';
 import { applyCampaignScenario, m1BuildTutorialCheckPlace, m1OnBuildPlaced } from './data/campaignScenarios.js';
 import { OPENINGS } from './data/openings.js';
+import { initSetup } from './ui/setup.js';
 import { initDuel } from './ui/duel.js';
 import { registerOffline } from './ui/offline.js';
 import { Input } from './ui/input.js';
@@ -70,6 +72,9 @@ const missileEl = document.getElementById('missile-count');
 const goldRateEl = document.getElementById('gold-rate');
 const missileRateEl = document.getElementById('missile-rate');
 const buildBtns = document.querySelectorAll('.build-btn');
+for (const button of buildBtns) {
+    if (button.dataset.type) button.querySelector('.icon').innerHTML = unitMark(button.dataset.type);
+}
 const infoPanel = document.getElementById('info-panel');
 const infoContent = document.getElementById('info-content');
 const upgradeBtn = document.getElementById('upgrade-btn');
@@ -264,12 +269,10 @@ function updateSignatureBuildButton(factionId) {
     const btn = document.querySelector('.build-btn[data-type="SU"]');
     if (!btn) return;
     const sn = getSpecialUnitName(factionId);
-    const icon = getSpecialUnitIcon(factionId);
     const sig = getFactionSignatureL3(factionId);
-    const iconEl = btn.querySelector('.icon');
     const nameEl = btn.querySelector('.name');
-    if (iconEl) iconEl.textContent = icon;
-    if (nameEl) nameEl.textContent = sn;
+    if (nameEl) nameEl.textContent = sn.split(' ')[0];
+    btn.setAttribute('aria-label', sn);
     btn.title = `[${keyLabel('build_SU', Input.getKeybinds())}] ${sn} — faction signature. L3 “${sig.label}”: ${sig.desc}`;
 }
 
@@ -293,7 +296,7 @@ function updateFactionBuildButtons(factionId) {
         const iconEl = btn.querySelector('.icon');
         const nameEl = btn.querySelector('.name');
         const costEl = btn.querySelector('.cost');
-        if (iconEl && def.icon) iconEl.textContent = def.icon;
+        if (iconEl) iconEl.innerHTML = unitMark(unitId);
         if (nameEl) nameEl.textContent = def.name;
         if (costEl) costEl.textContent = `$${def.levels[0].cost}`;
         btn.title = `${def.name} (${slot.toUpperCase()}) — national unit. Cost $${def.levels[0].cost}.`;
@@ -334,6 +337,7 @@ function showCampaignBriefingInGame(m) {
             .join('');
     }
     document.getElementById('radio-credit').innerHTML = radioHeader(m.id);
+    campaignBriefingBody.parentElement.scrollTop = 0;
     campaignBriefingOverlay.classList.remove('hidden');
     offerReading(document.getElementById('read-briefing'), campaignBriefingBody);
     SFX.cue([3, 9].includes(m.id) ? 'ferry' : 'call');
@@ -435,7 +439,7 @@ function renderCampaignMissionList() {
     if (tagline)
         tagline.textContent = complete
             ? 'Campaign complete — replay an operation or command your own skirmish.'
-            : 'Ten chapters · The missing register · Local progress';
+            : `The missing register · ${CAMPAIGN_MISSIONS.filter((m) => prog.beaten[m.id]).length} of 10 operations cleared`;
     campaignMissionListEl.innerHTML = '';
     for (const m of CAMPAIGN_MISSIONS) {
         const btn = document.createElement('button');
@@ -446,7 +450,7 @@ function renderCampaignMissionList() {
         const done = !!prog.beaten[m.id];
         const label = m.implemented ? (done ? 'CLEARED' : can ? 'DEPLOY' : 'LOCKED') : 'SOON';
         btn.innerHTML = `
-            <span class="cm-idx">M${m.id} · ${prefix}</span>
+            <span class="cm-idx">${String(m.id).padStart(2, '0')} / ${prefix}</span>
             <span class="cm-name">${m.codename}</span>
             <span class="cm-st ${done ? 'cm-cleared' : can && m.implemented ? 'cm-ready' : 'cm-locked'}">${label}</span>
         `;
@@ -543,6 +547,8 @@ function initWorld(
     campaign = null,
     playerOptions = null
 ) {
+    // Discard the keys used to navigate setup before accepting battlefield orders.
+    Input.clearFrame();
     const rwMap = getRealWorldMap(mapStyle);
     const radius = rwMap ? parseTemplate(rwMap.rows).naturalRadius : getEffectiveMapRadius(mapSize, playerCount);
     grid = new HexGrid(radius, 30, mapStyle, playerCount, getMissionById(campaign?.missionId)?.seed);
@@ -634,7 +640,10 @@ function initWorld(
         const p0 = game.players[0];
         const f0 = getFaction(p0.factionId);
         const l0 = f0.leaders[p0.leaderIdx] || f0.leaders[0];
-        playerLabelEl.textContent = game.campaign ? `${p0.name} · SENTINEL` : `${p0.name} · ${f0.code} · ${l0.name}`;
+        playerLabelEl.textContent = p0.name;
+        const identity = document.createElement('small');
+        identity.textContent = game.campaign ? 'Sentinel Command' : `${f0.code} · ${l0.name}`;
+        playerLabelEl.append(identity);
         if (game.campaign) game.players[1].name = 'Iron Compact';
         for (const element of document.querySelectorAll('#faction-build-group,#national-title,[data-type="SU"]'))
             element.classList.toggle('hidden', !!game.campaign);
@@ -642,7 +651,10 @@ function initWorld(
         updateFactionBuildButtons(p0.factionId);
     }
     if (playerPortraitEl) {
-        playerPortraitEl.innerHTML = buildPortraitSvg(game.players[0], 28);
+        const player = game.players[0];
+        playerPortraitEl.innerHTML = game.campaign
+            ? '<img src="./assets/signal.svg" alt="" />'
+            : leaderInsignia(player.factionId, player.leaderIdx);
         playerPortraitEl.classList.remove('hidden');
     }
     updateDiplomacyBtnVisibility();
@@ -685,6 +697,7 @@ function isAttacker(tile) {
 // ============================================================================
 Input.init();
 registerOffline();
+initSetup();
 initDuel();
 
 // ============================================================================
@@ -700,9 +713,12 @@ let commanderName = 'COMMANDER';
 
 function wireOptionRow(rowId, callback) {
     document.querySelectorAll(`#${rowId} .option-btn`).forEach((btn) => {
+        btn.setAttribute('aria-pressed', btn.classList.contains('selected'));
         btn.addEventListener('click', () => {
-            document.querySelectorAll(`#${rowId} .option-btn`).forEach((b) => b.classList.remove('selected'));
-            btn.classList.add('selected');
+            document.querySelectorAll(`#${rowId} .option-btn`).forEach((b) => {
+                b.classList.toggle('selected', b === btn);
+                b.setAttribute('aria-pressed', b === btn);
+            });
             callback(btn.dataset.value);
         });
     });
@@ -932,7 +948,11 @@ function renderKeybindList() {
     for (const [action, code] of Object.entries(binds)) {
         const label = document.createElement('span');
         label.className = 'keybind-action';
-        label.textContent = action.replace(/_/g, ' ');
+        const unit = action.startsWith('build_') ? action.slice(6) : null;
+        if (unit && UNIT_STATS[unit]) {
+            label.innerHTML = unitMark(unit);
+            label.append('Build ' + UNIT_STATS[unit].name);
+        } else label.textContent = action.replace(/_/g, ' ');
         const keyBtn = document.createElement('button');
         keyBtn.className = 'keybind-key';
         keyBtn.textContent = Input.getDisplayName(code);
@@ -1375,7 +1395,7 @@ document.addEventListener('visibilitychange', () => {
 //  KEYBOARD via Input module
 // ============================================================================
 function handleInput() {
-    if (!game) return;
+    if (!game || !campaignBriefingOverlay.classList.contains('hidden')) return;
 
     const speed = 18;
     if (Input.isDown('pan_up')) camera.y += speed / camera.scale;
@@ -2982,6 +3002,7 @@ function applyTrainingOutcome(won) {
 }
 
 function renderEndStats() {
+    endTitle.parentElement.scrollTop = 0;
     const p = game.players[0];
     const s = p.stats;
     const elapsed = game.gameTime / 1000;
@@ -3318,14 +3339,7 @@ function refreshHomeFactionBrief() {
         hdr.style.setProperty('--fb-accent', banner.accent);
     }
     const fl = document.getElementById('fb-flag');
-    if (fl) {
-        fl.textContent = '';
-        const sp = document.createElement('span');
-        sp.className = 'fb-emoji';
-        sp.textContent = banner.flag;
-        sp.title = f.name;
-        fl.appendChild(sp);
-    }
+    if (fl) fl.innerHTML = unitMark('SU');
     const fline = document.getElementById('fb-faction-line');
     if (fline) fline.textContent = `${f.name} · ${f.code}`;
     const sub = document.getElementById('fb-subline');
@@ -3357,10 +3371,8 @@ function refreshHomeFactionBrief() {
     if (su) {
         su.textContent = getSpecialUnitBlurb(f);
     }
-    const png = document.getElementById('fb-portrait');
-    if (png) {
-        png.innerHTML = leaderInsignia(fi, li);
-    }
+    const portrait = document.getElementById('fb-portrait');
+    if (portrait) portrait.innerHTML = leaderInsignia(fi, li);
     const lname = document.getElementById('fb-lname');
     if (lname) {
         lname.textContent = L.name;
@@ -3385,10 +3397,9 @@ function initHomePageFactionUI() {
         fs.innerHTML = '';
         for (let i = 0; i < FACTIONS.length; i++) {
             const f = FACTIONS[i];
-            const b = FACTION_BANNERS[i] || FACTION_BANNERS[0];
             const o = document.createElement('option');
             o.value = String(i);
-            o.textContent = `${b.flag} ${f.code} — ${f.name}`;
+            o.textContent = `${f.code} — ${f.name}`;
             fs.appendChild(o);
         }
         fs.selectedIndex = 0;

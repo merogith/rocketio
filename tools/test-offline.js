@@ -50,6 +50,9 @@ try {
     await page.goto(url);
     await page.getByText('Available offline', { exact: true }).waitFor();
     assert.equal(await page.locator('#offline-status').getAttribute('title'), version);
+    await page.click('#skirmish-btn');
+    await page.keyboard.press('Escape');
+    await page.locator('#title-screen').waitFor();
     await page.click('#campaign-btn');
     const [backup] = await Promise.all([page.waitForEvent('download'), page.click('#save-progress')]);
     await page.evaluate(() => localStorage.removeItem('rocketio_campaign_v1'));
@@ -112,6 +115,7 @@ try {
     }
     // Check an offline reload, a complete skirmish result and the exported orders.
     await page.reload();
+    await page.click('#skirmish-btn');
     await page.click('#player-count-row [data-value="2"]');
     await page.click('#victory-mode-row [data-value="regime_change"]');
     await page.click('#play-btn');

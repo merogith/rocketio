@@ -1,5 +1,6 @@
 node_modules/
 dist/
+RocketIO.html
 package-lock.json
 
 # Data tables below use intentional column alignment (hand-aligned unit stats).

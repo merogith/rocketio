@@ -22,6 +22,8 @@ For the engineering behind the game, see the [balance methodology](docs/BALANCE.
 
 ## Offline playtest
 
+For a single-file solo build, run `npm ci`, `npm run build` and `node tools/package-standalone.js`. Open `RocketIO.html` in a desktop browser. It includes the illustrations, fonts and game code. Export campaign progress before moving the file or changing browsers. Private 1v1 requires the room server.
+
 Build with `npm ci` and `npm run build`. Serve `dist/` on localhost or HTTPS, including `sw.js` at the game root. Use `npm run preview` to test locally. Wait for **Available offline** before disconnecting. Reopen the same URL in the same browser profile. The production build includes the fonts, art, code and training content. Updates wait until all game tabs close. Clearing the browser’s site data removes the offline copy and saves.
 
 For a first launch without internet access, build on a connected machine and run `python3 tools/package-offline.py`. Copy `RocketIO-offline.zip`, extract it and run `python3 play.py` or `py -3 play.py` on Windows. The launcher needs Python 3.9 or later and binds only to this computer. See [the playtest checklist](docs/PLAYTEST.md) for recording and reproducing a skirmish.
