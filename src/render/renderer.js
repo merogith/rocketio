@@ -1,5 +1,7 @@
-import { COLORS, UNIT_STATS, PROJECTILE_VISUAL_PRESETS } from '../core/constants.js';
-import { getSpecialUnitIcon } from '../data/factions.js';
+import { drawChannel } from './channel.js';
+import { COLORS, PROJECTILE_VISUAL_PRESETS } from '../core/constants.js';
+import { paintMark } from './marks.js';
+import { paintRelief, seaColor } from './chart.js';
 import { FACTION_UNIT_STATS } from '../data/factionUnits.js';
 
 // Pointy-top hex corners and outward neighbors, clockwise from the right edge.
@@ -12,7 +14,8 @@ const edges = [
     [1, -1],
 ];
 const corners = edges.map((_, i) => [Math.cos(((i - 0.5) * Math.PI) / 3), Math.sin(((i - 0.5) * Math.PI) / 3)]);
-const TARGETABLE_TYPES = new Set(['RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG']);
+import { unitLevel } from '../core/unitLevel.js';
+const TARGETABLE_TYPES = new Set(['RL', 'B', 'D', 'SU', 'M', 'AB', 'DDG', 'SSG', 'CV', 'ICBM']);
 for (const [tid, def] of Object.entries(FACTION_UNIT_STATS)) {
     if (def.category === 'off' || def.category === 'gnd' || def.category === 'nav') TARGETABLE_TYPES.add(tid);
 }
@@ -60,12 +63,13 @@ export class Renderer {
         this.drawSelection(gameState);
         this.drawTargetDragPreview(gameState);
         this.drawHitCallouts(gameState);
+        drawChannel(this, gameState);
         this.drawCampaignBuildTutorialRing(gameState);
         if (gameState.campaign?.objective) this.drawObjectives(gameState);
         if (this.settings.threatRings) this.drawThreatIndicators(gameState);
 
         ctx.restore();
-        this.radarAngle = (this.radarAngle + 0.015) % (Math.PI * 2);
+        if (!this.reducedMotion) this.radarAngle = (this.radarAngle + 0.015) % (Math.PI * 2);
     }
 
     _computeVisibleTiles() {
@@ -88,13 +92,13 @@ export class Renderer {
         const W = this._cw,
             H = this._ch;
         const grad = ctx.createRadialGradient(W / 2, H / 2, H * 0.2, W / 2, H / 2, H * 0.9);
-        grad.addColorStop(0, '#0e1520');
-        grad.addColorStop(1, '#05070c');
+        grad.addColorStop(0, '#153647');
+        grad.addColorStop(1, '#071621');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
 
         ctx.save();
-        ctx.strokeStyle = 'rgba(0, 229, 255, 0.04)';
+        ctx.strokeStyle = 'rgba(135, 192, 199, 0.10)';
         ctx.lineWidth = 1;
         const step = 40;
         for (let x = 0; x < W; x += step) {
@@ -136,39 +140,18 @@ export class Renderer {
         if (!tile.buildable) {
             this.hexPath(x, y, size);
             const depth = tile.waterDepth || 0;
-            const df = Math.min(1, depth / 6);
-            ctx.fillStyle = `rgb(${Math.round(10 - df * 4)}, ${Math.round(22 + (1 - df) * 16)}, ${Math.round(40 + (1 - df) * 25)})`;
-            ctx.globalAlpha = 0.75;
+            ctx.fillStyle = seaColor(depth);
             ctx.fill();
-            ctx.globalAlpha = 1;
-
-            if (depth <= 2) {
-                this.hexPath(x, y, size);
-                ctx.fillStyle = `rgba(35, 85, 140, ${(0.25 - depth * 0.08).toFixed(2)})`;
-                ctx.fill();
-            }
-
-            if (depth <= 2 && size > 12) {
-                ctx.fillStyle = 'rgba(165,213,255,0.28)';
-                ctx.fillRect(x - size * 0.36, y - size * 0.2, 1.5, 1.5);
-                ctx.fillRect(x + size * 0.23, y + size * 0.33, 1.5, 1.5);
-            }
             ctx.strokeStyle = COLORS.WATER_BORDER;
-            ctx.lineWidth = 0.5;
-            this.hexPath(x, y, size);
+            ctx.lineWidth = 0.6;
             ctx.stroke();
-
-            const wave = Math.sin(this.time * 0.001 + tile.q * 0.5 + tile.r * 0.3) * 0.08 + 0.05;
-            this.hexPath(x, y, size);
-            ctx.fillStyle = `rgba(30, 100, 180, ${wave.toFixed(3)})`;
-            ctx.fill();
 
             let waterStructure = tile.structure;
             let waterHp = tile.hp,
                 waterMax = tile.maxHp;
+            let ro = tile.owner,
+                rc = tile.contested;
             if (fog.explored) {
-                let ro = tile.owner,
-                    rc = tile.contested;
                 if (!fog.visible && fog.human) {
                     const mem = fog.human.memory.get(`${tile.q},${tile.r}`);
                     if (mem) {
@@ -178,6 +161,8 @@ export class Renderer {
                         waterHp = mem.hp;
                         waterMax = mem.maxHp;
                     } else {
+                        ro = null;
+                        rc = false;
                         waterStructure = null;
                     }
                 }
@@ -185,15 +170,41 @@ export class Renderer {
                 if (ownerColor) {
                     this.hexPath(x, y, size);
                     ctx.fillStyle = ownerColor;
-                    ctx.globalAlpha = ro ? (fog.visible ? 0.38 : 0.2) : 0.2;
+                    ctx.globalAlpha = ro ? (fog.visible ? 0.23 : 0.12) : 0.2;
                     ctx.fill();
                 }
             } else {
                 waterStructure = null;
             }
             ctx.globalAlpha = 1;
+            // Surf stays legible where a single territory spans both sides of the coast.
+            if (!waterStructure) paintRelief(ctx, tile, x, y, size, 'water');
+            if (depth <= 1 && size > 9) {
+                ctx.beginPath();
+                const radius = size * (0.84 + 0.045 * Math.sin(this.time * 0.0016 + tile.r * 0.7));
+                for (let i = 0; i < 6; i++) {
+                    if (!this.grid.getTile(tile.q + edges[i][0], tile.r + edges[i][1])?.buildable) continue;
+                    const a = corners[i],
+                        b = corners[(i + 1) % 6];
+                    ctx.moveTo(x + radius * a[0], y + radius * a[1]);
+                    ctx.lineTo(x + radius * b[0], y + radius * b[1]);
+                }
+                ctx.strokeStyle = 'rgba(207,239,213,.78)';
+                ctx.lineWidth = Math.max(1.25, size * 0.065);
+                ctx.stroke();
+            }
             if (waterStructure) {
-                this.drawStructure(x, y, size, tile, waterStructure, waterHp, waterMax, fog.visible, gameState);
+                this.drawStructure(
+                    x,
+                    y,
+                    size,
+                    fog.visible ? tile : { owner: ro },
+                    waterStructure,
+                    waterHp,
+                    waterMax,
+                    fog.visible,
+                    gameState
+                );
             }
             return;
         }
@@ -205,18 +216,10 @@ export class Renderer {
             ctx.globalAlpha = 0.9;
             ctx.fill();
             ctx.globalAlpha = 1;
-            const hash = Math.sin(tile.q * 127.1 + tile.r * 311.7) * 43758.5453;
-            if (hash - Math.floor(hash) > 0.92) {
-                ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
-                ctx.beginPath();
-                ctx.arc(
-                    x + (((hash * 3) % 2) - 1) * size * 0.3,
-                    y + (((hash * 7) % 2) - 1) * size * 0.3,
-                    1,
-                    0,
-                    Math.PI * 2
-                );
-                ctx.fill();
+            if (size > 11 && tile.q % 3 === 0 && tile.r % 3 === 0) {
+                ctx.fillStyle = 'rgba(170,215,223,.22)';
+                ctx.fillRect(x - 2.5, y - 0.5, 5, 1);
+                ctx.fillRect(x - 0.5, y - 2.5, 1, 5);
             }
             return;
         }
@@ -245,20 +248,12 @@ export class Renderer {
 
         // ---- TERRAIN BASE ----
         const biome = tile.biome || 'plains';
-        const biomeColor = COLORS.TERRAIN?.[biome] || '#263d22';
         this.hexPath(x, y, size);
-        ctx.fillStyle = biomeColor;
-        ctx.globalAlpha = fog.visible ? 0.4 : 0.22;
+        ctx.fillStyle = COLORS.TERRAIN[biome] || COLORS.TERRAIN.plains;
+        // Preserve the original height variation under both territory and terrain.
+        const elevation = tile.elevation ?? 0.5;
+        ctx.globalAlpha = (renderOwner ? 0.59 : 0.79) + (elevation - 0.5) * 0.32;
         ctx.fill();
-
-        if (tile.elevation !== undefined) {
-            const ev = (tile.elevation - 0.5) * 0.08;
-            if (Math.abs(ev) > 0.005) {
-                this.hexPath(x, y, size);
-                ctx.fillStyle = ev > 0 ? `rgba(255,255,255,${ev.toFixed(3)})` : `rgba(0,0,0,${(-ev).toFixed(3)})`;
-                ctx.fill();
-            }
-        }
 
         // ---- OWNER OVERLAY ----
         const ownerColor = renderContested ? COLORS.CONTESTED : renderOwner ? COLORS[`PLAYER${renderOwner}`] : null;
@@ -266,9 +261,12 @@ export class Renderer {
         if (ownerColor) {
             this.hexPath(x, y, size);
             ctx.fillStyle = ownerColor;
-            ctx.globalAlpha = renderOwner ? (fog.visible ? 0.48 : 0.28) : fog.visible ? 0.4 : 0.22;
+            ctx.globalAlpha = renderOwner ? 0.47 : 0.4;
             ctx.fill();
         }
+
+        ctx.globalAlpha = 1;
+        if (!renderStructure && !renderContested) paintRelief(ctx, tile, x, y, size, biome);
 
         // Contested shimmer
         if (renderContested) {
@@ -290,11 +288,7 @@ export class Renderer {
         }
 
         ctx.globalAlpha = 1.0;
-        ctx.strokeStyle = renderContested
-            ? '#ffcc00'
-            : renderOwner
-              ? 'rgba(207,249,255,0.22)'
-              : 'rgba(255,255,255,0.05)';
+        ctx.strokeStyle = renderContested ? '#ffcc00' : renderOwner ? 'rgba(12,40,44,0.34)' : 'rgba(41,49,41,0.25)';
         ctx.lineWidth = renderContested ? 1.8 : 0.65;
         this.hexPath(x, y, size);
         ctx.stroke();
@@ -314,8 +308,12 @@ export class Renderer {
                 ctx.moveTo(x + size * a[0], y + size * a[1]);
                 ctx.lineTo(x + size * b[0], y + size * b[1]);
             }
-            ctx.strokeStyle = fog.visible ? 'rgba(231,252,255,.92)' : 'rgba(197,218,234,.45)';
-            ctx.lineWidth = 1.8;
+            ctx.lineJoin = 'round';
+            ctx.strokeStyle = '#0b2132';
+            ctx.lineWidth = size > 12 ? 4 : 2;
+            ctx.stroke();
+            ctx.strokeStyle = fog.visible ? '#fff1cc' : '#9eb6b4';
+            ctx.lineWidth = size > 12 ? 2 : 1;
             ctx.stroke();
         }
 
@@ -340,7 +338,17 @@ export class Renderer {
         }
 
         if (renderStructure)
-            this.drawStructure(x, y, size, tile, renderStructure, renderHp, renderMax, fog.visible, gameState);
+            this.drawStructure(
+                x,
+                y,
+                size,
+                fog.visible ? tile : { owner: renderOwner },
+                renderStructure,
+                renderHp,
+                renderMax,
+                fog.visible,
+                gameState
+            );
 
         // Handshake badge on ally capitals
         if (
@@ -388,168 +396,58 @@ export class Renderer {
         if (structure.type === 'B') {
             this.drawBarracksBunker(x, y, size, tile, structure, isVisible, gameState);
         } else {
-            const isNavy =
-                ['DDG', 'AF', 'SSG', 'CV'].includes(structure.type) ||
-                FACTION_UNIT_STATS[structure.type]?.category === 'nav';
-            const isPort = structure.type === 'PT';
-
-            // Contrast backdrop for naval icons (dark water) and Ports (coastal).
-            // Ensures the emoji stands out and gives a strong owner cue even
-            // when the platform-default emoji renders thin or low-contrast.
-            if (isNavy || isPort) {
-                const owner = COLORS[`PLAYER${tile.owner}`] || '#00e5ff';
-                ctx.save();
-                ctx.globalAlpha = isVisible ? 0.78 : 0.4;
-                ctx.fillStyle = 'rgba(8, 14, 24, 0.78)';
-                ctx.beginPath();
-                ctx.arc(x, y, size * 0.55, 0, Math.PI * 2);
-                ctx.fill();
-                ctx.lineWidth = Math.max(1.2, size * 0.06);
-                ctx.strokeStyle = owner;
-                ctx.stroke();
-                ctx.restore();
-            }
-
-            const iconPx = Math.max(10, size * 0.8);
-            ctx.fillStyle = 'white';
-            ctx.font = `${iconPx}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",Arial,sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-
-            let icon = FACTION_UNIT_STATS[structure.type]?.icon || '❓';
-            switch (structure.type) {
-                case 'G':
-                    icon = '🏛️';
-                    break;
-                case 'RL':
-                    icon = '🚀';
-                    break;
-                case 'AAS':
-                    icon = '🛡️';
-                    break;
-                case 'MF':
-                    icon = '🏭';
-                    break;
-                case 'M':
-                    icon = structure.level === 2 ? '🎖️' : '🔫';
-                    break;
-                case 'D':
-                    icon = '🚁';
-                    break;
-                case 'SU': {
-                    const fid = gameState?.players?.[tile.owner - 1]?.factionId ?? 0;
-                    icon = getSpecialUnitIcon(fid);
-                    break;
-                }
-                case 'AB':
-                    icon = '✈️';
-                    break;
-                case 'PT':
-                    icon = '⚓';
-                    break;
-                case 'DDG':
-                    icon = '🚢';
-                    break;
-                case 'AF':
-                    icon = '📡';
-                    break;
-                case 'SSG':
-                    icon = '🫧';
-                    break;
-                case 'BUNK':
-                    icon = '🧱';
-                    break;
-                case 'RC':
-                    icon = '🛰️';
-                    break;
-                case 'TH':
-                    icon = '💰';
-                    break;
-                case 'EW':
-                    icon = '📶';
-                    break;
-                case 'CV':
-                    icon = '🛩️';
-                    break;
-                case 'ICBM':
-                    icon = '☢️';
-                    break;
-            }
-            // Signature (SU): dashed ring under icon (distinct from Drone)
-            if (structure.type === 'SU') {
-                ctx.save();
-                ctx.globalAlpha = isVisible ? 0.5 : 0.22;
-                ctx.strokeStyle = COLORS[`PLAYER${tile.owner}`] || '#00c8e8';
-                ctx.lineWidth = 1.5;
-                ctx.setLineDash([4, 3]);
-                ctx.beginPath();
-                ctx.arc(x, y, size * 0.95, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.restore();
-            }
-            ctx.globalAlpha = isVisible ? 1 : 0.55;
-            ctx.fillText(icon, x, y);
             const national = FACTION_UNIT_STATS[structure.type];
+            const ink = COLORS['PLAYER' + tile.owner] || '#dfebea';
+            const capital = structure.type === 'G';
+            const r = Math.max(6, size * (capital ? 0.86 : 0.74));
+            ctx.save();
+            ctx.globalAlpha = isVisible ? 1 : 0.68;
+            this.hexPath(x, y + Math.max(1, r * 0.14), r);
+            ctx.fillStyle = '#04131d99';
+            ctx.fill();
+            this.hexPath(x, y, r);
+            ctx.fillStyle = '#0b2031';
+            ctx.fill();
+            ctx.strokeStyle = capital ? '#ffdb87' : ink;
+            ctx.lineWidth = Math.max(1, r * 0.1);
+            if (structure.type === 'SU') ctx.setLineDash([3, 2]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.fillStyle = capital ? '#ffdb87' : national ? '#9aebdb' : '#fff1d2';
+            paintMark(ctx, structure.type, x, y, r * 1.22);
             if (national) {
-                // A role letter remains readable if the OS lacks the emoji glyph.
-                const radius = Math.max(5, size * 0.32),
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                const radius = Math.max(5, size * 0.31),
                     bx = x + size * 0.48,
                     by = y - size * 0.37;
-                ctx.save();
                 ctx.fillStyle = '#061322';
-                ctx.strokeStyle = COLORS['PLAYER' + tile.owner] || '#acefff';
+                ctx.strokeStyle = ink;
                 ctx.beginPath();
                 ctx.arc(bx, by, radius, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.lineWidth = 1;
                 ctx.stroke();
                 ctx.font = 'bold ' + Math.ceil(radius * 1.52) + 'px monospace';
-                ctx.fillStyle = '#ffffff';
+                ctx.fillStyle = '#fff';
                 ctx.fillText(national.category[0].toUpperCase(), bx, by);
-                ctx.restore();
             }
-            ctx.globalAlpha = 1;
-
-            // Naval procedural marks: a tiny hull line under icon for DDG,
-            // a periscope tick for SSG, a sweep arc badge for AF — guarantees
-            // a recognizable silhouette even if the emoji font is missing.
-            if (isNavy) {
-                ctx.save();
-                ctx.globalAlpha = isVisible ? 0.9 : 0.5;
-                ctx.strokeStyle = '#e8f4ff';
-                ctx.lineWidth = Math.max(1, size * 0.06);
-                ctx.lineCap = 'round';
-                if (structure.type !== 'SSG' && structure.type !== 'AF') {
-                    ctx.beginPath();
-                    ctx.moveTo(x - size * 0.42, y + size * 0.38);
-                    ctx.quadraticCurveTo(x, y + size * 0.55, x + size * 0.42, y + size * 0.38);
-                    ctx.stroke();
-                } else if (structure.type === 'SSG') {
-                    ctx.beginPath();
-                    ctx.moveTo(x - size * 0.42, y + size * 0.3);
-                    ctx.lineTo(x + size * 0.42, y + size * 0.3);
-                    ctx.stroke();
-                    ctx.beginPath();
-                    ctx.moveTo(x, y + size * 0.3);
-                    ctx.lineTo(x, y + size * 0.05);
-                    ctx.stroke();
-                } else if (structure.type === 'AF') {
-                    ctx.beginPath();
-                    ctx.arc(x, y, size * 0.42, -Math.PI * 0.85, -Math.PI * 0.15);
-                    ctx.stroke();
-                }
-                ctx.restore();
-            }
+            ctx.restore();
         }
 
         // Level pips
         const lvl = (structure.level || 0) + 1;
         if (lvl > 1) {
-            ctx.fillStyle = 'gold';
+            const dot = Math.max(1.35, Math.min(3, size * 0.105));
             for (let i = 0; i < lvl; i++) {
+                ctx.fillStyle = '#ffcf70';
+                ctx.strokeStyle = '#142434';
+                ctx.lineWidth = 1;
                 ctx.beginPath();
-                ctx.arc(x - size * 0.5 + i * 5, y - size * 0.55, 2, 0, Math.PI * 2);
+                ctx.arc(x + (i - (lvl - 1) / 2) * dot * 2.7, y - size * 0.72, dot, 0, Math.PI * 2);
                 ctx.fill();
+                ctx.stroke();
             }
         }
 
@@ -693,8 +591,8 @@ export class Renderer {
         const t = this.time;
 
         // AAS radar sweep
-        if ((structure.type === 'AAS' || structure.type === 'AF') && structure.charge !== undefined) {
-            const cap = structure.stats?.chargeCap || 10;
+        if (structure.stats?.chargeCap && structure.charge !== undefined) {
+            const cap = gameState.chargeCapacity(tile);
             const chargeRatio = (structure.charge || 0) / cap;
             const angle = (t * 0.002) % (Math.PI * 2);
             ctx.save();
@@ -753,7 +651,7 @@ export class Renderer {
 
         // Damaged structure sparks
         if (tile.hp < tile.maxHp * 0.5 && tile.hp > 0) {
-            if (Math.random() < 0.03) {
+            if (!this.reducedMotion && Math.random() < 0.03) {
                 const sx = x + (Math.random() - 0.5) * size * 0.8;
                 const sy = y + (Math.random() - 0.5) * size * 0.8;
                 ctx.save();
@@ -790,9 +688,10 @@ export class Renderer {
         ) {
             const t = this.hoverTile;
             const s = t.structure.stats;
-            if (s.range) {
+            const reach = gameState.displayRange(t);
+            if (reach) {
                 const col = s.damage ? 'rgba(255, 61, 0, 0.10)' : 'rgba(255, 255, 255, 0.08)';
-                this.drawHexRing(t.q, t.r, s.range, col);
+                this.drawHexRing(t.q, t.r, reach, col);
             }
             const hoverInfR = t.structure._lockedRadius ?? s.radius;
             if (hoverInfR) {
@@ -803,9 +702,13 @@ export class Renderer {
         const tile = gameState.selectedTile;
         if (!tile?.structure) return;
         const s = tile.structure.stats;
-        if (s.range) {
+        const reach = tile.owner === gameState.humanId ? gameState.displayRange(tile) : s.range;
+        if (reach) {
             const color = s.damage ? 'rgba(255, 61, 0, 0.22)' : 'rgba(255, 255, 255, 0.18)';
-            this.drawHexRing(tile.q, tile.r, s.range, color);
+            this.drawHexRing(tile.q, tile.r, reach, color);
+        }
+        if (tile.owner === gameState.humanId && s.damage && !tile.structure.target && !this.buildGhostType) {
+            this.drawAimPreview(gameState, tile, reach);
         }
         const effectiveRadius = tile.structure._lockedRadius ?? s.radius;
         if (effectiveRadius) {
@@ -844,22 +747,56 @@ export class Renderer {
         ctx.setLineDash([]);
 
         if (valid) {
-            const ghostDef = UNIT_STATS[this.buildGhostType];
-            const lv = ghostDef?.levels?.[this.buildGhostLevel ?? 0];
+            const lv = unitLevel(
+                this.buildGhostType,
+                this.buildGhostLevel ?? 0,
+                gameState.players[gameState.humanId - 1].factionId
+            );
             // Influence-radius structures show their inf-range ring.
             const auraTypes = new Set(['G', 'B', 'PT']);
             if (auraTypes.has(this.buildGhostType) && lv?.radius) {
                 this.drawHexRing(tile.q, tile.r, lv.radius, 'rgba(0, 229, 255, 0.08)');
             }
-            // EW jammer uses `range` instead of `radius`; show its soft-kill coverage at placement time.
-            if (this.buildGhostType === 'EW' && lv?.range) {
-                this.drawHexRing(tile.q, tile.r, lv.range, 'rgba(180, 120, 255, 0.10)');
-            }
+            const source = {
+                q: tile.q,
+                r: tile.r,
+                owner: gameState.humanId,
+                structure: { type: this.buildGhostType, stats: lv, level: 0 },
+            };
+            const reach = gameState.displayRange(source);
+            if (reach)
+                this.drawHexRing(tile.q, tile.r, reach, lv?.damage ? 'rgba(255,154,92,.13)' : 'rgba(115,210,255,.15)');
+            if (lv?.damage) this.drawAimPreview(gameState, source, reach);
         }
+    }
+
+    drawAimPreview(game, source, range) {
+        const target = game.autoTarget(source, range);
+        if (!target) return;
+        const { grid, camera, ctx } = this;
+        const screen = (t) => {
+            const p = grid.hexToPixel(t.q, t.r);
+            return camera.worldToScreen(p.x, p.y, this._cw, this._ch);
+        };
+        const a = screen(source),
+            b = screen(target);
+        ctx.save();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffcb74';
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(a.x, a.y);
+        ctx.lineTo(b.x, b.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        this.hexPath(b.x, b.y, grid.hexSize * camera.scale * 0.9);
+        ctx.stroke();
+        ctx.restore();
     }
 
     drawHexRing(centerQ, centerR, radius, fillColor) {
         const { ctx, camera, grid } = this;
+        if (radius > grid.radius * 2) return;
         ctx.save();
         for (let dq = -radius; dq <= radius; dq++) {
             for (let dr = Math.max(-radius, -dq - radius); dr <= Math.min(radius, -dq + radius); dr++) {
@@ -873,6 +810,12 @@ export class Renderer {
                 this.hexPath(sp.x, sp.y, size * 0.92);
                 ctx.fillStyle = fillColor;
                 ctx.fill();
+                if (this.settings.contrast && Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)) === radius) {
+                    ctx.setLineDash([5, 2]);
+                    ctx.lineWidth = 1.7;
+                    ctx.strokeStyle = '#fff4a8';
+                    ctx.stroke();
+                }
             }
         }
         ctx.restore();
@@ -921,7 +864,18 @@ export class Renderer {
      * Game logic still uses full `gameState.projectiles`.
      */
     _visibleProjectilesForRender(gameState) {
-        const projs = gameState.projectiles;
+        const projs = gameState.projectiles.filter(
+            (p) =>
+                p.owner === gameState.humanId ||
+                !gameState.isVisibleTo ||
+                gameState.isVisibleTo(this.grid.pixelToHex(p.x, p.y), gameState.humanId)
+        );
+        this.groups = new Map();
+        for (const shot of projs) {
+            const k = [shot.owner, shot.targetQR.q, shot.targetQR.r, shot.type].join(',');
+            if (!this.groups.has(k)) this.groups.set(k, { shot, count: 0 });
+            this.groups.get(k).count++;
+        }
         const mode =
             this.settings.projectileVisual &&
             Object.prototype.hasOwnProperty.call(PROJECTILE_VISUAL_PRESETS, this.settings.projectileVisual)
@@ -988,6 +942,14 @@ export class Renderer {
             const sp = camera.worldToScreen(p.x, p.y, this._cw, this._ch);
             const sc = camera.scale;
 
+            if (p.interceptable === false) {
+                ctx.save();
+                ctx.translate(sp.x, sp.y);
+                ctx.rotate(Math.PI / 4);
+                ctx.strokeStyle = '#fff3c7';
+                ctx.strokeRect(-5, -5, 10, 10);
+                ctx.restore();
+            }
             // Trail
             if (p.trail && p.trailPts.length > 1) {
                 ctx.save();
@@ -1000,8 +962,8 @@ export class Renderer {
                     ctx.globalAlpha = alpha;
 
                     if (p.type === 'rocket') {
-                        ctx.strokeStyle = '#ff6a00';
-                        ctx.lineWidth = 2.5 * sc;
+                        ctx.strokeStyle = '#ffcf93';
+                        ctx.lineWidth = (4 - (i / p.trailPts.length) * 2.5) * sc;
                     } else if (p.type === 'airstrike') {
                         ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
                         ctx.lineWidth = 1.5 * sc;
@@ -1030,27 +992,33 @@ export class Renderer {
             // Projectile head
             ctx.save();
             if (p.type === 'rocket') {
-                // Cone shape oriented along velocity
-                const dx = p.targetX - p.x,
-                    dy = p.targetY - p.y;
-                const angle = Math.atan2(dy, dx);
-                const len = 6 * sc,
-                    w = 3 * sc;
+                const angle = Math.atan2(p.targetY - p.y, p.targetX - p.x);
                 ctx.translate(sp.x, sp.y);
                 ctx.rotate(angle);
-                ctx.fillStyle = p.color || '#ff6a00';
+                const scale = Math.max(0.85, sc);
+                ctx.scale(scale, scale);
+                ctx.fillStyle = '#ff773c';
                 ctx.beginPath();
-                ctx.moveTo(len, 0);
-                ctx.lineTo(-len * 0.3, -w);
-                ctx.lineTo(-len * 0.3, w);
+                ctx.moveTo(-2, -2.5);
+                ctx.lineTo(-13, 0);
+                ctx.lineTo(-2, 2.5);
+                ctx.fill();
+                ctx.fillStyle = '#fff4d5';
+                ctx.strokeStyle = '#162433';
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(8, 0);
+                ctx.lineTo(3, -2.2);
+                ctx.lineTo(-3, -2.2);
+                ctx.lineTo(-5, -4);
+                ctx.lineTo(-5, 4);
+                ctx.lineTo(-3, 2.2);
+                ctx.lineTo(3, 2.2);
                 ctx.closePath();
                 ctx.fill();
-                // Orange glow
-                ctx.globalCompositeOperation = 'lighter';
-                ctx.fillStyle = 'rgba(255, 120, 0, 0.3)';
-                ctx.beginPath();
-                ctx.arc(0, 0, 5 * sc, 0, Math.PI * 2);
-                ctx.fill();
+                ctx.stroke();
+                ctx.fillStyle = p.color || '#ff6a00';
+                ctx.fillRect(0, -2, 2, 4);
             } else if (p.type === 'airstrike') {
                 // Fast streak with white tip
                 const dx = p.targetX - p.x,
@@ -1248,10 +1216,11 @@ export class Renderer {
         this.hexPath(sp.x, sp.y, sz * (1.2 + 0.08 * pulse));
         ctx.stroke();
         ctx.setLineDash([]);
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sz * 0.35, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(0, 229, 255, 0.2)';
+        this.hexPath(sp.x, sp.y, sz * 0.87);
+        ctx.fillStyle = '#0a3749';
         ctx.fill();
+        ctx.fillStyle = '#88fff7';
+        paintMark(ctx, step.type, sp.x, sp.y, sz * 1.1);
         ctx.restore();
     }
 
@@ -1379,7 +1348,7 @@ export class Renderer {
             H = miniCanvas.height;
         mctx.clearRect(0, 0, W, H);
 
-        mctx.fillStyle = '#060a12';
+        mctx.fillStyle = '#0a1a26';
         mctx.fillRect(0, 0, W, H);
         mctx.strokeStyle = 'rgba(0, 229, 255, 0.25)';
         mctx.strokeRect(0.5, 0.5, W - 1, H - 1);
@@ -1404,9 +1373,8 @@ export class Renderer {
 
             if (!tile.buildable) {
                 const depth = tile.waterDepth || 0;
-                const df = Math.min(1, depth / 5);
-                mctx.fillStyle = `rgb(${Math.round(10 - df * 3)}, ${Math.round(22 + (1 - df) * 12)}, ${Math.round(40 + (1 - df) * 18)})`;
-                mctx.globalAlpha = 0.5;
+                mctx.fillStyle = seaColor(depth);
+                mctx.globalAlpha = 0.85;
                 mctx.fillRect(px - 1.5, py - 1.5, 3, 3);
                 mctx.globalAlpha = 1;
                 continue;

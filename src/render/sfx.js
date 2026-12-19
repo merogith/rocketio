@@ -143,6 +143,7 @@ let _musicEnabled = true;
 let _sfxEnabled = true;
 let _initialized = false;
 let _sfxVolume = 0.7; // user-controlled (0..1)
+let narration = false;
 let _musicVolume = 0.7; // user-controlled (0..1)
 
 function _applySfxGain() {
@@ -150,7 +151,7 @@ function _applySfxGain() {
 }
 function _applyMusicGain(fast = false) {
     if (!_musicBus || !zzfxX) return;
-    const target = _musicEnabled ? _musicVolume * 0.6 : 0;
+    const target = _musicEnabled ? _musicVolume * (narration ? 0.21 : 0.6) : 0;
     const now = zzfxX.currentTime;
     _musicBus.gain.cancelScheduledValues(now);
     _musicBus.gain.linearRampToValueAtTime(target, now + (fast ? 0.05 : 0.35));
@@ -195,6 +196,7 @@ const PRESETS = {
     // Smaller bullet impact / drone hit
     impact_small: { p: [0.9, 0.2, 200, 0.01, 0.06, 0.15, 3, 1.2, 0, 0, 0, 0, 0, 1.5, 0, 0.25, 0, 0.6, 0.05], gap: 25 },
     // Interception — short metallic ping + zap
+    empty: { p: [1.2, 0, 740, 0.01, 0.09, 0.22, 1, 1.3, 0, -710, 0, 0, 0, 0, 0, 0, 0, 0.7, 0.04], gap: 400 },
     intercept: { p: [1.1, 0, 1400, 0.01, 0.04, 0.12, 1, 1.2, 0, -400, 0, 0, 0, 0, 0, 0, 0, 0.7, 0.03], gap: 30 },
 
     // UI (cheap click for build confirm etc. — optional)
@@ -317,6 +319,10 @@ export const SFX = {
         }
     },
 
+    duck(on) {
+        narration = on;
+        _applyMusicGain(true);
+    },
     cue(event) {
         if (!_initialized || !_sfxEnabled) return;
         const notes = {
@@ -343,6 +349,7 @@ export const SFX = {
         });
     },
     play(name) {
+        if (this.reviewing) return;
         if (!_sfxEnabled || !_initialized) return;
         const preset = PRESETS[name];
         if (!preset) return;

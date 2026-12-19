@@ -28,6 +28,24 @@ function match(map = 'pangaea') {
 const site = (g, id) =>
     [...g.grid.tiles.values()].find((t) => t.owner === id && t.buildable && !t.structure && !t.contested);
 describe('authoritative rooms', () => {
+    it('hosts a ferry and a short Blitz without leaking opponent orders', () => {
+        for (const [map, mode] of [
+            ['ferry_run', 'ferry_run'],
+            ['short_blitz', 'blitz'],
+        ]) {
+            const { a, b, g, send, room, rooms } = match(map);
+            expect(g.victoryConfig.mode).toBe(mode);
+            expect(a.log.at(-1).publicGoal.mode).toBe(mode);
+            expect(a.log.at(-1).publicGoal).not.toHaveProperty('players');
+            if (mode === 'ferry_run') expect(a.log.at(-1).publicGoal.ferry.left).toBe(60);
+            send(a, 'order', { seq: 1, order: { action: 'surrender' } });
+            rooms.tick(3150);
+            expect(room.players[1].wins).toBe(1);
+            send(a, 'ready');
+            send(b, 'ready');
+            expect(room.players[0].wins).toBe(1);
+        }
+    });
     it('limits concurrent lobbies and releases capacity after a voluntary exit', () => {
         const instance = new Rooms(1);
         const first = peer(),

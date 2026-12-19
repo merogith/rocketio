@@ -1,5 +1,5 @@
 // Home menu / UI copy: banners, leader flavor text. Logic stays in factions.js.
-import { FACTIONS, getFaction, getSpecialUnitIcon } from '../data/factions.js';
+import { FACTIONS, describeModsList } from '../data/factions.js';
 
 // Original monograms for the in-game cards. Never load a third-party portrait.
 export function leaderInsignia(fi, li) {
@@ -57,92 +57,22 @@ export const FACTION_BANNERS = [
     { flag: '💎', accent: 'linear-gradient(120deg, #0a140a 0%, #0a3a1a 50%, #d4af37 100%)' },
 ];
 
-/** What the Signature (SU) unit does — shared rules + faction-unique L3 doctrine. */
-export function getSpecialUnitBlurb(faction) {
-    const s =
-        typeof faction === 'object' && faction != null && faction.specialName
-            ? faction
-            : getFaction(typeof faction === 'number' ? faction : 0);
-    const idx = typeof faction === 'number' ? faction : FACTIONS.indexOf(s);
-    const icon = getSpecialUnitIcon(idx);
-    const sig = s.signatureL3;
-    const sigLine = sig ? `Lv3 "${sig.label}" — ${sig.desc}` : 'Lv3 — area jam in range.';
-    return `${s.specialName} ${icon} · Signature slot\n${sigLine}`;
-}
-
-/** 3 short flavor lines per faction, parallel to `leaders[]`. UI lists the
- *  numerical mods separately; these are *vibe* lines, not stat sheets. */
-const LEADER_FLAVOR = {
-    USA: [
-        'Infrastructure Bill — build a new Missile Factory and Trade Hub within nine hexes of your starting capital for a one-time $80 grant.',
-        'Maximum Pressure — your units deal more damage but take more in return.',
-        'Digital Government — shorter action cycles reward a steady flow of supplies.',
-    ],
-    RUS: [
-        'Strategic Reserve — begin with extra stock for an early push.',
-        'Modernization Commission — each factory cycle produces more over time.',
-        'Emergency Ministry — crews outside supply lose less time.',
-    ],
-    CHN: [
-        'Central Commission — coordinated units deal more damage.',
-        'Business Corridor — extra gold income offsets the national income penalty.',
-        'Silk Road Diplomacy — distant districts suffer a smaller supply penalty.',
-    ],
-    JPN: [
-        'New Capitalism — higher income helps pay for a repair district.',
-        'Abenomics — gain damage to complement the national defense bonus.',
-        'Regional Revitalization — structures take less damage across all districts.',
-    ],
-    TUR: [
-        'Century of Türkiye — increased damage rewards a busy opening.',
-        'Family Support Insurance — higher income makes steady expansion easier.',
-        'Joint Command — action cycles finish sooner.',
-    ],
-    IRN: [
-        'Strategic Autonomy — gain damage while your opening reserves last and beyond.',
-        'Economic Renewal — higher gold income helps fund the next district.',
-        'Regional Network — reduce the time penalty outside supply.',
-    ],
-    FIN: [
-        'Alliance Integration — stronger hits complement patient reserve play.',
-        'Welfare Budget — extra income gives you more to invest early.',
-        'Preparedness — shorten action cycles while reserves accumulate.',
-    ],
-    IDN: [
-        'Readiness Fund — start with extra stock while developing your first shoreline.',
-        'Maritime Highway — factories produce more per cycle on average.',
-        'Archipelago Strategy — extra damage rewards early contact.',
-    ],
-    SUI: [
-        'Federal Reform — shorter cycles offset the national delay.',
-        'Good Offices — reduce the cycle penalty beyond your borders of supply.',
-        'Cantonal Budget — higher income helps fund an early Vault.',
-    ],
-    KSA: [
-        'Royal Coordination — increased damage complements the Guard.',
-        'Vision 2030 — finish action cycles sooner across the board.',
-        'Gulf Partnerships — distant units lose less time outside supply.',
-    ],
-    POL: [
-        'Atlantic Partnership — earn more gold while spending your starting reserve.',
-        'European Investment — higher average factory output sustains the next push.',
-        'Responsible Development — add damage to the starting stock advantage.',
-    ],
-    VNM: [
-        'Administrative Reform — shorter cycles help a dispersed economy.',
-        'Industrial Corridors — higher income offsets the national penalty.',
-        'Collective Resolve — extra damage complements resilient districts.',
-    ],
-    GBR: [
-        'Fiscal Rules — earn extra gold each tick to fund the Treasury district.',
-        'Spending Review — take extra stock at deployment.',
-        'Get It Done — deal more damage and take less.',
-    ],
-    ITA: [
-        'Made in Italy — increased damage rewards coordinated production.',
-        'Institutional Continuity — higher average output from every factory.',
-        'Whatever It Takes — higher gold income funds the next investment.',
-    ],
+// Keep the names distinct. Read the actual bonuses directly from the roster.
+const PERKS = {
+    USA: ['Infrastructure Bill', 'Maximum Pressure', 'Digital Government'],
+    RUS: ['Strategic Reserve', 'Modernization Commission', 'Emergency Ministry'],
+    CHN: ['Central Commission', 'Business Corridor', 'Silk Road Diplomacy'],
+    JPN: ['New Capitalism', 'Abenomics', 'Regional Revitalization'],
+    TUR: ['Century of Türkiye', 'Family Support Insurance', 'Joint Command'],
+    IRN: ['Strategic Autonomy', 'Economic Renewal', 'Regional Network'],
+    FIN: ['Alliance Integration', 'Welfare Budget', 'Preparedness'],
+    IDN: ['Readiness Fund', 'Maritime Highway', 'Archipelago Strategy'],
+    SUI: ['Federal Reform', 'Good Offices', 'Cantonal Budget'],
+    KSA: ['Royal Coordination', 'Vision 2030', 'Gulf Partnerships'],
+    POL: ['Atlantic Partnership', 'European Investment', 'Responsible Development'],
+    VNM: ['Administrative Reform', 'Industrial Corridors', 'Collective Resolve'],
+    GBR: ['Fiscal Rules', 'Spending Review', 'Get It Done'],
+    ITA: ['Made in Italy', 'Institutional Continuity', 'Whatever It Takes'],
 };
 
 /**
@@ -152,6 +82,10 @@ const LEADER_FLAVOR = {
 export function getLeaderPerkText(factionIdx, leaderIdx) {
     const len = FACTIONS.length;
     const f = FACTIONS[(((factionIdx | 0) % len) + len) % len] || FACTIONS[0];
-    const a = LEADER_FLAVOR[f.id] || ['Leader bonus active.', 'Stacks with nation.', 'Leader bonus active.'];
-    return a[(((leaderIdx | 0) % 3) + 3) % 3] || a[0];
+    const index = (((leaderIdx | 0) % 3) + 3) % 3;
+    const bonus =
+        f.code === 'USA' && index === 0
+            ? 'Build a new Missile Factory and Trade Hub within nine hexes of your starting capital to earn $80 once.'
+            : describeModsList(f.leaders[index].mods).join(' · ');
+    return PERKS[f.code][index] + ' — ' + bonus;
 }

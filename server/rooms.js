@@ -32,7 +32,7 @@ function error(peer, reason) {
     send(peer, { type: 'error', reason });
 }
 function player(peer, identity) {
-    return { peer, identity, token: key(), ready: false, grace: GRACE, away: null, seq: 0 };
+    return { peer, identity, wins: 0, token: key(), ready: false, grace: GRACE, away: null, seq: 0 };
 }
 
 // Never serialize game objects. Remembered observations live on the receiving client.
@@ -55,7 +55,9 @@ export function view(game, id) {
                     tile.buildCooldownUntil || 0,
                     tile.buildCooldownStart || 0,
                     s.stats.range,
-                    game.isInSupply(tile, id)
+                    game.isInSupply(tile, id),
+                    game.fireStatus(tile),
+                    !!s.link
                 );
         }
         tiles.set(q + ',' + r, row);
@@ -89,7 +91,7 @@ function broadcast(room, now, full = false) {
             seat,
             map: room.map,
             phase: room.phase,
-            players: room.players.map((v) => ({ ...v.identity, ready: v.ready, connected: !!v.peer })),
+            players: room.players.map((v) => ({ ...v.identity, wins: v.wins, ready: v.ready, connected: !!v.peer })),
             remaining:
                 room.phase === 'countdown'
                     ? Math.max(0, room.start - now)
@@ -106,6 +108,11 @@ function broadcast(room, now, full = false) {
         if (room.game) {
             const g = room.game;
             const { tiles, effects, self } = view(g, seat);
+            data.publicGoal = {
+                mode: g.victoryConfig.mode,
+                ferry: g.ferry,
+                scores: g.players.map((p) => p.stats.structuresDestroyed),
+            };
             data.time = g.gameTime;
             data.step = g.stepIndex;
             data.self = self;
@@ -135,6 +142,7 @@ function broadcast(room, now, full = false) {
 }
 
 function finish(room, winner, reason, now) {
+    if (winner && room.phase !== 'result') room.players[winner - 1].wins++;
     room.winner = winner;
     room.phase = 'result';
     room.reason = reason;
@@ -144,11 +152,18 @@ function finish(room, winner, reason, now) {
     broadcast(room, now, true);
 }
 function start(room, now) {
-    const { radius, seed } = DUEL_MAPS[room.map];
-    const game = new Game(new HexGrid(radius, 30, room.map, 2, seed));
+    const { radius, seed, style } = DUEL_MAPS[room.map];
+    const game = new Game(new HexGrid(radius, 30, style || room.map, 2, seed));
     game.humanId = 0;
     game.diplomacyEnabled = false;
-    game.start(2, '', { mode: 'regime_change', param: null }, { seats: room.players.map((s) => s.identity) });
+    game.start(
+        2,
+        '',
+        room.map === 'short_blitz'
+            ? { mode: 'blitz', param: 15 }
+            : { mode: room.map === 'ferry_run' ? 'ferry_run' : 'regime_change', param: null },
+        { seats: room.players.map((s) => s.identity) }
+    );
     game.update(now);
     room.game = game;
     room.phase = 'live';
@@ -212,6 +227,7 @@ export class Rooms {
             seat.ready = true;
             if (room.players.length === 2 && room.players.every((s) => s.ready && s.peer)) {
                 if (room.phase === 'result') {
+                    if (room.round % 2 === 0) for (const v of room.players) v.wins = 0;
                     room.players.reverse();
                     room.round++;
                     room.game = null;
@@ -313,7 +329,21 @@ export class Rooms {
                 if (room.phase !== 'live') continue;
                 g.update(now);
                 if (g.ended) {
-                    finish(room, g.winner, g.draw ? 'Draw' : 'Government lost', now);
+                    finish(
+                        room,
+                        g.winner,
+                        g.draw
+                            ? 'Draw'
+                            : g.ferry && g._govCount.every(Boolean)
+                              ? g.ferry.overtime
+                                  ? 'Channel held for 10 seconds'
+                                  : 'Crossings won'
+                              : g.victoryConfig.mode === 'blitz' &&
+                                  g.players.some((p) => p.stats.structuresDestroyed >= 15)
+                                ? '15 destroyed'
+                                : 'Government lost',
+                        now
+                    );
                     continue;
                 }
             }

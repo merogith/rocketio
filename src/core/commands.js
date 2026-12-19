@@ -1,17 +1,27 @@
 // A skirmish recording contains accepted orders in insertion order, after the
 // indicated simulation step. Speed changes and pauses only affect presentation.
+export const RULES = 'channel-1';
 export function beginRecording(game, style) {
     if (game.campaign) return;
     const { grid, humanId, playerCount, aiDifficulty, diplomacyEnabled } = game;
     const { factionId, leaderIdx } = game.players[humanId - 1];
     game.recording = {
         version: 1,
+        rules: RULES,
         setup: {
             style,
+            swap: !!game.swap,
+            balanced: !!grid.balanced,
             radius: grid.radius,
             hexSize: grid.hexSize,
             seed: grid.seed,
             playerCount,
+            seats: game.players.map(({ bot, opening, factionId, leaderIdx }) => ({
+                bot,
+                opening,
+                factionId,
+                leaderIdx,
+            })),
             humanId,
             aiDifficulty,
             diplomacyEnabled,
@@ -38,6 +48,8 @@ const locate = (grid, pos) =>
     Number.isInteger(pos?.q) && Number.isInteger(pos?.r) ? grid.getTile(pos.q, pos.r) : null;
 
 export function issue(game, action, tile = null, value = null) {
+    if (game.planning && action !== 'surrender' && (action !== 'build' || game.recording.orders.length >= 3))
+        return false;
     const order = { action };
     if (tile) order.at = coords(tile);
     if (value != null) order.value = action === 'target' ? coords(value) : value;
@@ -72,6 +84,7 @@ export function applyOrder(game, actor, order) {
                 actor !== game.humanId ||
                 typeof value !== 'boolean' ||
                 game.victoryConfig.mode === 'last_stand' ||
+                game.ferry ||
                 game.campaign
             )
                 return false;

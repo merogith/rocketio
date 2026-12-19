@@ -1,0 +1,15 @@
+map,first,second,opening,leader,seconds,winner,land1,land2,national1,national2
+inland_sea,USA,IDN,1,2,60,2,188,199,2,2
+inland_sea,IDN,USA,1,2,50,2,197,191,2,2
+inland_sea,RUS,SUI,1,1,79,1,210,180,2,2
+inland_sea,SUI,RUS,1,1,73,1,199,180,2,2
+inland_sea,CHN,KSA,1,0,57,2,208,204,2,2
+inland_sea,KSA,CHN,1,0,73,1,178,180,2,2
+inland_sea,JPN,POL,1,2,78,1,203,209,2,2
+inland_sea,POL,JPN,1,2,69,1,199,181,2,2
+inland_sea,TUR,VNM,1,1,87,1,199,184,2,2
+inland_sea,VNM,TUR,1,1,69,2,206,206,2,2
+inland_sea,IRN,GBR,1,0,60,2,177,183,2,2
+inland_sea,GBR,IRN,1,0,115,2,198,182,2,2
+inland_sea,FIN,ITA,1,2,73,2,178,184,2,2
+inland_sea,ITA,FIN,1,2,76,1,200,180,2,2

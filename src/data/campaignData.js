@@ -24,12 +24,10 @@ export const CAMPAIGN_MISSIONS = [
         briefingLines: [
             `Mara, Sentinel dispatcher — “Ferry 6 missed its check-in. The Iron Compact has taken over the district exchange. Eclipse, get our channel back.”`,
             'Watch your **op panel** (top-left). It will tell you exactly which button to press and which **pulsing cyan hex** to click. Wrong tile = no build, just try again.',
-            'You will place **two Rocket Launchers** on the forward edge of our territory. They will fire on their own. The Iron Compact node will not last long.',
+            'Place one **Rocket Launcher** on the lit hex. Choose a second launcher for two shots at once, or upgrade the first for more damage per missile.',
         ],
-        objectivePrimary:
-            'Your **Rocket Launchers** are in range — hold position. They will cycle until the enemy **Government** is rubble.',
-        objectiveHint:
-            'No more inputs needed. If a launcher dies, press **[{key:build_RL}]** and rebuild on any owned tile in range.',
+        objectivePrimary: 'Your rockets fire automatically. Watch the enemy **Government** lose health.',
+        objectiveHint: 'The clock is running at 3×. Use the speed controls to slow down.',
         debrief: `Mara — “We have a voice on the line. He says he’s at the district post office. Our map puts him in the middle of the lake. Keep the exchange open while I trace him.”`,
         defeat: `${FRIEND_SHORT}: "We lost the district command. Re-run the op when you are ready, Eclipse."`,
     },

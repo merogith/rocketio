@@ -1,5 +1,10 @@
+import { preview } from './tactics.js';
+import { crossingText } from '../core/ferry.js';
+import { unitLevel } from '../core/unitLevel.js';
+import { openGuide, unitName, notes, placement } from './fieldGuide.js';
 import { Game } from '../core/game.js';
 import { HexGrid, Camera } from '../core/hexGrid.js';
+import { unitMark } from '../render/marks.js';
 import { Renderer } from '../render/renderer.js';
 import { DUEL_MAPS, PROTOCOL } from '../data/duels.js';
 import { UNIT_STATS, GAME_CONFIG } from '../core/constants.js';
@@ -66,6 +71,8 @@ export function initDuel() {
     }
     function connect(type) {
         if (ws && ws.readyState < 2) return;
+        if (location.protocol === 'file:')
+            return error('Private matches need the room server. Open the game from the server to host or join.');
         const profile = {
             name: el('player-name').value,
             factionId: Number(el('faction-select').value),
@@ -170,7 +177,7 @@ export function initDuel() {
     }
     function initialize() {
         const spec = DUEL_MAPS[state.map];
-        const grid = new HexGrid(spec.radius, 30, state.map, 2, spec.seed);
+        const grid = new HexGrid(spec.radius, 30, spec.style || state.map, 2, spec.seed);
         game = new Game(grid);
         game.humanId = state.seat;
         game.players = state.players.map((profile, i) => ({
@@ -186,6 +193,7 @@ export function initDuel() {
         center();
         renderer = new Renderer(canvas, grid, camera);
         renderer.settings.screenShake = false;
+        renderer.settings.contrast = !!Input.getSetting('contrast-rings');
         const cards = el('duel-cards');
         cards.replaceChildren();
         const f = FACTIONS[game.players[state.seat - 1].factionId];
@@ -196,17 +204,16 @@ export function initDuel() {
             b.dataset.unit = id;
             b.className = 'option-btn';
             b.textContent = (id === 'SU' ? f.specialName : def.name) + ' · $' + def.levels[0].cost;
-            b.title =
-                (id === 'SU' ? f.specialName : def.name) +
-                (national ? ' · ' + national.category.toUpperCase() : '') +
-                (def.levels[0].vision ? ' · Vision ' + def.levels[0].vision : '');
+            const desc = notes(id, game.players[state.seat - 1].factionId);
+            b.title = `${desc.why} ${placement(id)}. ${desc.where} Level 3 · ${desc.third}`;
+            b.insertAdjacentHTML('afterbegin', unitMark(id));
             b.onclick = () => selectBuild(id);
             cards.append(b);
         }
         resize();
     }
     function center() {
-        const home = game.grid.starts[state.seat - 1],
+        const home = state.map === 'ferry_run' ? { q: 0, r: 0 } : game.grid.starts[state.seat - 1],
             p = game.grid.hexToPixel(home.q, home.r);
         camera.x = -p.x;
         camera.y = -p.y;
@@ -215,6 +222,13 @@ export function initDuel() {
         if (!game) initialize();
         const p = game.players[state.seat - 1];
         game.gameTime = state.time;
+        game.ferry = state.publicGoal?.ferry || null;
+        const totals = state.publicGoal?.scores;
+        el('duel-goal').textContent = game.ferry
+            ? crossingText(game.ferry, state.seat)
+            : state.map === 'short_blitz'
+              ? 'Blitz · ' + totals[state.seat - 1] + '–' + totals[2 - state.seat] + ' / 15'
+              : 'Destroy the last rival Government';
         Object.assign(p, state.self);
         if (state.full) {
             p.fogVisible.clear();
@@ -243,6 +257,8 @@ export function initDuel() {
                 start,
                 range,
                 supplied,
+                fire,
+                linked,
             ] = row;
             const t = game.grid.getTile(q, r),
                 k = q + ',' + r;
@@ -266,10 +282,14 @@ export function initDuel() {
                 buildCooldownUntil: cooldown,
                 buildCooldownStart: start,
             });
-            const stats = UNIT_STATS[type]?.levels[level];
-            t.structure = type ? { type, level, stats: range ? { ...stats, range } : stats, charge, target } : null;
+            const stats = unitLevel(type, level, game.players[owner - 1]?.factionId);
+            t.structure = type
+                ? { type, level, stats: range ? { ...stats, range } : stats, charge, target, fire, link: linked }
+                : null;
         }
         game._markStructuresDirty();
+        game._ensureIndex();
+        game.recomputeSupply();
         details();
         paint();
     }
@@ -278,10 +298,14 @@ export function initDuel() {
             s = t?.structure;
         visible('duel-actions', !!s && t.owner === state.seat);
         info.textContent = build
-            ? 'Place ' + UNIT_STATS[build].name + ' · Right-click to cancel'
+            ? 'Place ' +
+              unitName(build, game.players[state.seat - 1].factionId) +
+              ' · ' +
+              (preview(game, renderer.hoverTile, build) || 'Right-click to cancel')
             : s
-              ? `${UNIT_STATS[s.type].name} · L${s.level + 1} · ${t.hp}/${t.maxHp} HP${t.contested ? ' · contested' : t.supplied === false ? ' · outside supply' : ''}`
+              ? `${unitName(s.type, game.players[t.owner - 1]?.factionId ?? 0)} · L${s.level + 1} · ${t.hp}/${t.maxHp} HP${t.contested ? ' · contested' : t.supplied === false ? ' · outside supply' : ''}`
               : 'Drag to pan · Wheel to zoom · Select a unit to inspect';
+        if (!build && s?.fire) info.textContent += ' · ' + s.fire;
         if (s && t.owner === state.seat) {
             const next = UNIT_STATS[s.type].levels[s.level + 1];
             el('duel-upgrade').disabled = !next;
@@ -299,6 +323,7 @@ export function initDuel() {
         const result = state.phase === 'result';
         const p = state.players[state.seat - 1];
         const seconds = Math.ceil(state.remaining / 1000);
+        panel.toggleAttribute('data-loss', result && state.winner !== state.seat);
         visible('duel-panel', !live);
         visible('duel-hud', live);
         visible('duel-board', !!state.self);
@@ -316,16 +341,33 @@ export function initDuel() {
         el('duel-players').textContent = state.players
             .map(
                 (v, i) =>
-                    `${i + 1} · ${v.name} · ${FACTIONS[v.factionId].code} · ${!v.connected ? 'offline' : v.ready ? 'ready' : 'waiting'}`
+                    `${i + 1} · ${v.name} (${v.wins} ${v.wins === 1 ? 'win' : 'wins'}) · ${FACTIONS[v.factionId].code} · ${!v.connected ? 'offline' : v.ready ? 'ready' : 'waiting'}`
             )
             .join('   /   ');
-        el('duel-rule').textContent = [state.reason, DUEL_MAPS[state.map].name, 'Regime Change · 1× · 60 minute limit']
+        el('duel-rule').textContent = [
+            state.reason,
+            result && state.round % 2 === 0
+                ? 'Two-game score ' + p.wins + '–' + state.players[2 - state.seat].wins
+                : 'Game ' + (state.round % 2 ? 1 : 2) + ' of 2',
+            DUEL_MAPS[state.map].name,
+            state.map === 'ferry_run'
+                ? 'Supply piers with Ports · most time each minute wins · first to two or defeat the Government'
+                : state.map === 'short_blitz'
+                  ? 'First to destroy 15 structures · 1×'
+                  : 'Regime Change · 1× · 60 minute limit',
+        ]
             .filter(Boolean)
             .join(' · ');
         el('invite-label').textContent = state.room;
         visible('invite-row', state.phase === 'lobby');
         visible('duel-ready', state.phase === 'lobby' || result);
-        el('duel-ready').textContent = p.ready ? 'Waiting for opponent' : result ? 'Rematch · switch sides' : 'Ready';
+        el('duel-ready').textContent = p.ready
+            ? 'Waiting for opponent'
+            : result
+              ? state.round % 2
+                  ? 'Rematch · switch sides'
+                  : 'Play a new pair'
+              : 'Ready';
         el('duel-ready').disabled = p.ready;
         if (state.self) {
             receiveBoard();
@@ -367,22 +409,30 @@ export function initDuel() {
     };
     canvas.onpointerdown = (e) => {
         if (e.button !== 0) return;
-        drag = { x: e.clientX, y: e.clientY, moved: false };
+        const from = tileAt(e);
+        drag = {
+            x: e.clientX,
+            y: e.clientY,
+            moved: false,
+            source: !build && from?.owner === state.seat && from.structure?.stats?.damage ? from : null,
+        };
         canvas.setPointerCapture(e.pointerId);
     };
     canvas.onpointermove = (e) => {
         if (drag && (drag.moved || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) > 4)) {
-            camera.pan(e.clientX - drag.x, e.clientY - drag.y);
-            drag = { x: e.clientX, y: e.clientY, moved: true };
+            if (!drag.source) camera.pan(e.clientX - drag.x, e.clientY - drag.y);
+            drag = { x: e.clientX, y: e.clientY, moved: true, source: drag.source };
         }
         renderer.hoverTile = tileAt(e);
+        if (build) details();
         paint();
     };
     canvas.onpointerup = (e) => {
         if (!drag) return;
-        const moved = drag.moved;
+        const { moved, source } = drag;
         drag = null;
         const t = tileAt(e);
+        if (moved && source && t?.structure && t.owner !== state.seat) order('target', source, point(t));
         if (moved || !t) return;
         if (build) order('build', t, build);
         else {
@@ -409,7 +459,9 @@ export function initDuel() {
             order('upgrade', game.selectedTile);
         }
     });
-    el('rooms-toggle').onclick = () => el('room-setup').classList.toggle('hidden');
+    el('duel-guide').onclick = () => {
+        if (game) openGuide(game.players[state.seat - 1].factionId, build || 'SU', null, true);
+    };
     el('create-duel').onclick = () => connect('create');
     el('join-duel').onclick = () => connect('join');
     el('duel-ready').onclick = () => send({ type: 'ready' });

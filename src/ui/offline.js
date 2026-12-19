@@ -2,6 +2,10 @@ export async function registerOffline() {
     const status = document.getElementById('offline-status');
     if (!import.meta.env.PROD) return;
     status.hidden = false;
+    if (location.protocol === 'file:') {
+        status.textContent = 'Available offline';
+        return;
+    }
     const unavailable = 'Offline copy unavailable';
     if (!('serviceWorker' in navigator)) {
         status.textContent = unavailable;

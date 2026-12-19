@@ -1,0 +1,313 @@
+.chart-options,
+#race,
+#blueprint,
+#review-tools > div {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.chart-options {
+    justify-content: flex-start;
+    gap: 14px;
+    padding: 8px 0 3px;
+    color: #d9ebe7;
+    font:
+        600 15px Rajdhani,
+        sans-serif;
+}
+.chart-options label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+.chart-options input {
+    accent-color: #e8a464;
+}
+#seed-code {
+    flex: 1;
+    min-width: 132px;
+    width: 150px;
+    max-width: 100%;
+    border: 1px solid #82a2a780;
+    padding: 6px 9px;
+    background: #031826c7;
+    color: #ffe4b2;
+    font:
+        500 14px Rajdhani,
+        sans-serif;
+}
+#seed-code::placeholder {
+    color: #b4c9cf;
+}
+#chart-help {
+    color: #ffcb98;
+}
+#crossing-brief {
+    margin-top: 10px;
+    padding: 13px;
+    border-left: 3px solid #ffbc80;
+    background: #0a2335;
+    line-height: 1.35;
+    color: #bedbd9;
+}
+#crossing-brief strong {
+    color: #ffd59e;
+    font:
+        700 19px Rajdhani,
+        sans-serif;
+}
+#crossing-brief p {
+    margin: 5px 0;
+    font-size: 15px;
+}
+#race,
+#blueprint,
+#dispatch {
+    position: absolute;
+    background: linear-gradient(100deg, #102d39f5, #061b26fa);
+    box-shadow: 0 3px 14px #00131d60;
+    border: 1px solid #82b7bf64;
+    border-left: 3px solid #f8b874;
+    color: #f9edda;
+    font:
+        600 16px/1.2 Rajdhani,
+        sans-serif;
+    z-index: 11;
+    text-align: center;
+    padding: 6px 11px;
+    left: calc(50% - 35px);
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: calc(100vw - 556px);
+}
+#race {
+    top: 94px;
+    gap: 7px;
+    flex-wrap: nowrap;
+    letter-spacing: 0.1px;
+}
+#race button,
+#blueprint button,
+#stop-watch {
+    background: #163b49;
+    color: #ccf2ed;
+    border: 1px solid #72b4bb66;
+    font:
+        700 14px/1.1 Rajdhani,
+        sans-serif;
+    cursor: pointer;
+    padding: 5px 9px;
+}
+#race button {
+    padding: 2px 6px;
+    white-space: nowrap;
+}
+#race button:hover,
+#blueprint button:hover,
+#stop-watch:hover {
+    border-color: #f8cb82;
+    color: #ffe1a0;
+}
+#dispatch {
+    top: calc(100% + 5px);
+    left: 50%;
+    font-size: 15px;
+    color: #9bead9;
+    pointer-events: none;
+    border-left-color: #9bead9;
+}
+#blueprint {
+    bottom: 68px;
+    flex-direction: column;
+    gap: 5px;
+    padding: 10px 15px;
+    border-top: 2px solid #ffbd80;
+    border-left-width: 1px;
+}
+#blueprint > div {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+#blueprint b {
+    font-size: 17px;
+    color: #f9d29d;
+}
+#blueprint #plan-go,
+#upgrade-first {
+    color: #031821;
+    background: #ffbc7d;
+    border: 1px solid #ffe4c1;
+}
+#blueprint button:disabled {
+    opacity: 0.42;
+}
+#upgrade-first {
+    font-size: 15px;
+    margin-top: 8px;
+    padding: 6px 10px;
+}
+#app #ui-overlay #build-mode-banner {
+    top: 140px;
+    left: calc(50% - 35px);
+    width: max-content;
+    max-width: calc(100vw - 556px);
+    pointer-events: none;
+}
+#app:has(#build-mode-banner:not(.hidden)) #dispatch,
+#app:has(#blueprint:not(.hidden)) #dispatch,
+#national-title.hidden + #grant-status {
+    display: none;
+}
+#grant-status {
+    display: block;
+    color: #ffcc90;
+    font:
+        600 13px Rajdhani,
+        sans-serif;
+    margin: 3px 0;
+}
+#review-tools {
+    padding: 0 4px 12px;
+}
+#after-action {
+    max-width: 560px;
+    margin: 6px auto 12px;
+    font:
+        600 17px/1.25 Rajdhani,
+        sans-serif;
+    color: #fee0ae;
+}
+#review-tools button {
+    font-size: 15px;
+    padding: 6px 10px;
+}
+#review-canvas {
+    position: fixed;
+    inset: 0;
+    background: #051a25;
+    z-index: 2000;
+}
+#app #stop-watch {
+    position: fixed;
+    top: 24px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2002;
+    font-size: 18px;
+    padding: 12px;
+}
+#duel-goal {
+    color: #ffcc96;
+    white-space: normal;
+    max-width: 370px;
+    font:
+        600 16px/1.1 Rajdhani,
+        sans-serif;
+}
+#duel-hud #duel-info {
+    max-width: min(660px, 60vw);
+    white-space: normal;
+    text-align: center;
+}
+#duel-hud header {
+    max-width: 97vw;
+}
+.large-hud #race,
+.large-hud #app #build-mode-banner,
+.large-hud #info-content p,
+.large-hud .info-row {
+    font-size: 18px;
+}
+.large-hud .build-btn .name,
+.large-hud .build-btn .cost,
+.large-hud .build-btn .shortcut-tag {
+    font-size: 15px;
+}
+.large-hud #build-tooltip {
+    font-size: 17px;
+}
+#app button:focus-visible,
+#homepage button:focus-visible {
+    outline: 2px solid #ffce7f;
+    outline-offset: 1px;
+}
+#crossing-brief label {
+    display: inline-block;
+    margin-right: 10px;
+    color: #ffcb98;
+}
+#crossing-brief #ferry-rival {
+    width: min(230px, 65%);
+    display: inline-block;
+    min-height: 30px;
+    font-size: 14px;
+    padding: 4px 8px;
+}
+@media (max-width: 1130px) {
+    #race,
+    #dispatch,
+    #blueprint,
+    #app #ui-overlay #build-mode-banner {
+        max-width: calc(100vw - 550px);
+        font-size: 14px;
+    }
+    #blueprint button {
+        padding: 5px;
+    }
+    #blueprint {
+        bottom: 62px;
+        padding: 7px;
+    }
+    #race {
+        font-size: 13px;
+    }
+    #grant-status {
+        font-size: 12px;
+    }
+
+    #app #ui-overlay #build-mode-banner {
+        top: 147px;
+    }
+    #duel-hud header {
+        flex-wrap: wrap;
+        justify-content: center;
+    }
+}
+@media (max-height: 660px) {
+    #blueprint {
+        bottom: 60px;
+        font-size: 13px;
+        gap: 3px;
+    }
+    #blueprint b {
+        font-size: 14px;
+    }
+    #app #ui-overlay #build-mode-banner {
+        top: auto;
+        bottom: 67px;
+    }
+    #app:has(#blueprint:not(.hidden)) #ui-overlay #build-mode-banner {
+        bottom: 154px;
+    }
+    #dispatch {
+        top: auto;
+        bottom: -39px;
+    }
+}
+@media (max-width: 840px) {
+    #race,
+    #dispatch,
+    #blueprint,
+    #app #ui-overlay #build-mode-banner {
+        max-width: 62vw;
+        left: 50%;
+    }
+    #blueprint {
+        bottom: 20px;
+    }
+}

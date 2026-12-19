@@ -14,6 +14,7 @@ const seconds = Number(process.argv[2] || 60);
 if (!Number.isInteger(seconds) || seconds < 1) throw new Error('Provide a duration in whole seconds');
 console.log('map,first,second,opening,leader,seconds,winner,land1,land2,national1,national2');
 for (const [map, spec] of Object.entries(DUEL_MAPS)) {
+    if (!['pangaea', 'inland_sea'].includes(map)) continue;
     for (let i = 0; i < FACTIONS.length; i++)
         for (let j = i + 1; j < FACTIONS.length; j++) {
             if (pair++ % parts !== part) continue;
