@@ -83,11 +83,12 @@ function axialOrder(a, b) {
     return a.q - b.q || a.r - b.r;
 }
 
-function arrivalOrder(a, b) {
-    const eta = (p) => Math.ceil(Math.hypot(p.targetX - p.x, p.targetY - p.y) / p.speed);
-    return (
-        eta(a) - eta(b) || b.damage - a.damage || axialOrder(a.targetQR, b.targetQR) || axialOrder(a.fromQR, b.fromQR)
-    );
+function eta(p) {
+    return Math.ceil(Math.hypot(p.targetX - p.x, p.targetY - p.y) / p.speed);
+}
+
+function arrivalOrder(a, b, delta = eta(a) - eta(b)) {
+    return delta || b.damage - a.damage || axialOrder(a.targetQR, b.targetQR) || axialOrder(a.fromQR, b.fromQR);
 }
 
 // Fixed progress replaces independent dice rolls. Previews never advance a meter.
@@ -108,6 +109,7 @@ export class Game {
         /** Keys in `_incomingThreatHumanRef` with count ≥ 1 — renderer iterates this instead of all projectiles. */
         this.incomingThreatHumanHexKeys = new Set();
         this.particles = [];
+        this.particleLimit = GAME_CONFIG.MAX_PARTICLES;
         this.events = [];
         this.combatLog = [];
         this.lastTick = 0;
@@ -157,6 +159,13 @@ export class Game {
 
     _rebuildStructureIndex() {
         this._koralTiles = [];
+        this._patriotTiles = [];
+        this._launcherBoostTiles = [];
+        this._factoryBoostTiles = [];
+        this._tradeBoostTiles = [];
+        this._hasHaste = false;
+        this._nearbyTargets = new WeakMap();
+        this._airSectors = null;
         this._aasTiles.length = 0;
         this._govTiles.length = 0;
         this._structureTiles.length = 0;
@@ -173,6 +182,12 @@ export class Game {
         for (const tile of this.grid.tiles.values()) {
             if (!tile.structure) continue;
             this._structureTiles.push(tile);
+            const stats = tile.structure.stats;
+            if (stats?.aasAuraRange) this._patriotTiles.push(tile);
+            if (stats?.launcherRofBoost) this._launcherBoostTiles.push(tile);
+            if (stats?.mfRateBoost) this._factoryBoostTiles.push(tile);
+            if (stats?.adjAllyHaste) this._hasHaste = true;
+            if (tile.structure.type === 'TH' && tile.structure.level === 2) this._tradeBoostTiles.push(tile);
             if (
                 tile.structure.type === 'AAS' ||
                 tile.structure.type === 'AF' ||
@@ -523,7 +538,7 @@ export class Game {
         if (!ownerId) return 0;
         this._ensureIndex();
         let b = 0;
-        for (const t of this._structureTiles) {
+        for (const t of this._tradeBoostTiles) {
             if (t.owner !== ownerId || t.contested) continue;
             if (t.structure?.type !== 'TH' || t.structure.level !== 2) continue;
             b += t.structure.stats?.tradeGovBonus || 0;
@@ -1126,6 +1141,7 @@ export class Game {
     //  FOG OF WAR
     // ========================================================================
     recomputeFog() {
+        this._visionDisks ??= new WeakMap();
         for (const p of this.players) p.fogVisible = new Set();
 
         for (const tile of this.grid.tiles.values()) {
@@ -1137,24 +1153,29 @@ export class Game {
             if (tile.structure.type === 'SU' && tile.structure.level === 2 && this._suSignatureId(tile) === 'recon') {
                 vr += 3;
             }
-            for (let dq = -vr; dq <= vr; dq++) {
-                for (let dr = Math.max(-vr, -dq - vr); dr <= Math.min(vr, -dq + vr); dr++) {
-                    const key = `${tile.q + dq},${tile.r + dr}`;
-                    const observed = this.grid.tiles.get(key);
-                    if (observed) {
-                        // Any friendly observer inside the reveal radius can expose a low-profile tile.
-                        const stats = observed.structure?.stats;
-                        if (
-                            observed.owner !== player.id &&
-                            stats?.lowProfile &&
-                            Hex.distance(tile, observed) >
-                                Math.max(stats.lowProfileRevealRange ?? 2, tile.structure.stats.scouting ? 4 : 0)
-                        )
-                            continue;
-                        player.fogVisible.add(key);
-                        player.fogExplored.add(key);
-                    }
-                }
+            // A stationary observer reuses its disk, but visibility of stealth
+            // units is decided afresh each tick. Match the grid's axial order.
+            let disk = this._visionDisks.get(tile.structure);
+            if (!disk || disk.radius !== vr || disk.source !== tile) {
+                disk = {
+                    source: tile,
+                    radius: vr,
+                    entries: this.grid.getTilesInRadius(tile, vr).map((t) => ({ observed: t, key: t.q + ',' + t.r })),
+                };
+                this._visionDisks.set(tile.structure, disk);
+            }
+            for (const { observed, key } of disk.entries) {
+                if (player.fogVisible.has(key)) continue;
+                const stats = observed.structure?.stats;
+                if (
+                    observed.owner !== player.id &&
+                    stats?.lowProfile &&
+                    Hex.distance(tile, observed) >
+                        Math.max(stats.lowProfileRevealRange ?? 2, tile.structure.stats.scouting ? 4 : 0)
+                )
+                    continue;
+                player.fogVisible.add(key);
+                player.fogExplored.add(key);
             }
         }
 
@@ -1438,7 +1459,8 @@ export class Game {
             mul *= 1 / acc;
         }
         // ITA Bersaglieri "Concord" L3 — adjacent friendlies fire 10% faster.
-        if (this._adjBersaglieriHasteAura(tile, tile.owner)) mul *= 0.9;
+        this._ensureIndex();
+        if (this._hasHaste && this._adjBersaglieriHasteAura(tile, tile.owner)) mul *= 0.9;
         // JPN Mogami stealthIntervalBonus — while no enemy is within reveal range, fire faster.
         const stats0 = tile.structure?.stats;
         if (stats0?.stealthIntervalBonus && stats0?.lowProfile) {
@@ -1582,6 +1604,9 @@ export class Game {
     updateStructures() {
         this._ensureIndex();
         const time = this.gameTime;
+        // Only launches append to the projectile list during this pass. Each owner's
+        // damage ledger consumes new shots before the next targeting decision.
+        this._reservations = new Map();
 
         for (const tile of this._structureTiles) {
             if (!tile.structure) continue;
@@ -1606,6 +1631,7 @@ export class Game {
                 continue;
 
             const stats = s.stats;
+            if (!stats.interval && !stats.rechargeInterval && !stats.produceInterval) continue;
             const p = this.players[tile.owner - 1];
             const eff = this.effFor(tile);
 
@@ -1741,13 +1767,20 @@ export class Game {
                 }
             }
         }
+        this._reservations = null;
     }
 
     // One reservation per projectile. A missed or intercepted shot frees space immediately.
     // Count launch damage only, so hidden armor, jammers and splash never reveal fog information.
     _incomingFor(ownerId) {
-        const map = new Map();
-        for (const p of this.projectiles) {
+        let ledger = this._reservations?.get(ownerId);
+        if (!ledger) {
+            ledger = { map: new Map(), next: 0 };
+            this._reservations?.set(ownerId, ledger);
+        }
+        const { map } = ledger;
+        while (ledger.next < this.projectiles.length) {
+            const p = this.projectiles[ledger.next++];
             if (p.owner !== ownerId && !this.areAllied(p.owner, ownerId)) continue;
             const key = this.grid.getTile(p.targetQR.q, p.targetQR.r);
             if (!key) continue;
@@ -1773,8 +1806,8 @@ export class Game {
             !!target?.structure &&
             !!target.owner &&
             target.owner !== source.owner &&
-            !this.areAllied(target.owner, source.owner) &&
             Hex.distance(source, target) <= range &&
+            !this.areAllied(target.owner, source.owner) &&
             this.isVisibleTo(target, source.owner)
         );
     }
@@ -1806,7 +1839,15 @@ export class Game {
         let incoming;
         let best = null,
             nearest = Infinity;
-        for (const t of this._structureTiles) {
+        // Only geometry survives between steps. Recheck fog, diplomacy, HP and
+        // incoming damage every time, including between shots in one volley.
+        let local = this._nearbyTargets.get(source);
+        if (!local || local.range !== range) {
+            const tiles = this._structureTiles.filter((t) => Hex.distance(source, t) <= range);
+            local = { range, tiles };
+            this._nearbyTargets.set(source, local);
+        }
+        for (const t of local.tiles) {
             if (opts.exclude?.has(t) || !this.canTarget(source, t, range)) continue;
             incoming ??= this._incomingFor(source.owner);
             const flight = incoming.get(t);
@@ -1838,7 +1879,7 @@ export class Game {
     // Spawn a short burst at tile biased toward target. Cheap; ignores if
     // tile isn't visible (avoids flashes under fog).
     spawnMuzzleFlash(tile, target, { color = '#ffcf80', size = 1, count = 3 } = {}) {
-        if (!this._humanSees(tile)) return;
+        if (this.particles.length >= this.particleLimit || !this._humanSees(tile)) return;
         const from = this.grid.hexToPixel(tile.q, tile.r);
         const to = this.grid.hexToPixel(target.q, target.r);
         const dx = to.x - from.x,
@@ -1847,7 +1888,7 @@ export class Game {
         const nx = dx / len,
             ny = dy / len;
         for (let i = 0; i < count; i++) {
-            if (this.particles.length >= GAME_CONFIG.MAX_PARTICLES) this.particles.shift();
+            if (this.particles.length >= this.particleLimit) break;
             const spread = (Math.random() - 0.5) * 0.9;
             const s = 1.8 + Math.random() * 2.0;
             this.particles.push({
@@ -2522,7 +2563,8 @@ export class Game {
             killRefundPct: opts.killRefundPct,
             sourceType: opts.sourceType,
             trail: opts.trail,
-            trailPts: [],
+            originX: startPos.x,
+            originY: startPos.y,
             color: COLORS[`PLAYER${atkOwner}`],
             // Faction signature L3 doctrine for impact-time dispatch (POL first_strike, GBR bunker_buster,
             // USA shoot_scoot kill credit, KSA gilded refund, IRN kamikaze splash on drones).
@@ -2566,20 +2608,21 @@ export class Game {
     updateProjectiles() {
         if (!this.projectiles.length) return;
         const heavy = this.projectiles.length > 90;
-        const trailCap = heavy ? 8 : 18;
-        // Snapshot because interception may spawn a return shot and a dying picket can remove
-        // other projectiles. Resolve each original shot at most once.
-        const queue = this.projectiles.slice().sort(arrivalOrder);
+        // Compute ETA once per shot. New return fire waits for the next step.
+        const queue = this.projectiles.slice();
+        for (const p of queue) p._eta = eta(p);
+        queue.sort((a, b) => arrivalOrder(a, b, a._eta - b._eta));
+        this._resolvingShots = true;
+        this._airSectors = null;
         for (const p of queue) {
-            const i = this.projectiles.indexOf(p);
-            if (i < 0) continue;
+            if (p._removed) continue;
             const dx = p.targetX - p.x;
             const dy = p.targetY - p.y;
             const dist = Math.sqrt(dx * dx + dy * dy);
 
             if (dist < 5) {
                 this._removeIncomingHumanThreat(p);
-                this.projectiles.splice(i, 1);
+                p._removed = true;
                 if (
                     this.review &&
                     p.owner === this.humanId &&
@@ -2588,10 +2631,6 @@ export class Game {
                     reviewEvent(this, 'empty', p.targetQR, Math.round(p.damage));
                 this.impact(p);
             } else {
-                if (p.trail) {
-                    p.trailPts.push({ x: p.x, y: p.y });
-                    if (p.trailPts.length > trailCap) p.trailPts.shift();
-                }
                 p._prevX = p.x;
                 p._prevY = p.y;
                 p.x += (dx / dist) * Math.min(dist, p.speed);
@@ -2602,10 +2641,44 @@ export class Game {
                     this.spawnBurst(p.x, p.y, '#00e5ff', heavy ? 4 : 8);
                     SFX.play('intercept');
                     this.logEvent(p.owner, null, 'intercepted', `${p.type} intercepted`);
-                    this.projectiles.splice(i, 1);
+                    p._removed = true;
                 }
             }
         }
+        this._resolvingShots = false;
+        this._airSectors = null;
+        this._sectorRanges = null;
+        // Preserve launch order, including reflected shots. A dying Pilica can
+        // also remove a shot that already moved earlier in this step.
+        let live = 0;
+        for (const p of this.projectiles) if (!p._removed) this.projectiles[live++] = p;
+        this.projectiles.length = live;
+    }
+
+    // Each charged battery covers a few 8x8 axial sectors. Rebuild lazily
+    // per step, including after a mid-volley loss changes contested land or
+    // support bonuses. The sector is a broad filter, never the final range test.
+    _interceptorsAt(hex) {
+        if (!this._resolvingShots || this._aasTiles.length < 12 || this.projectiles.length < 16) return this._aasTiles;
+        if (!this._airSectors) {
+            const sectors = (this._airSectors = new Map());
+            const ranges = (this._sectorRanges = new Map());
+            for (const tile of this._aasTiles) {
+                if (tile.contested || !tile.structure.charge) continue;
+                const naval = tile.structure.type === 'AF' && tile.structure.level === 2;
+                const range = this.displayRange(tile);
+                ranges.set(tile, range);
+                const reach = range + (naval ? GAME_CONFIG.AF3_NAVY_ORIGIN_RANGE : 0);
+                for (let q = (tile.q - reach) >> 3; q <= (tile.q + reach) >> 3; q++) {
+                    for (let r = (tile.r - reach) >> 3; r <= (tile.r + reach) >> 3; r++) {
+                        const key = q + ',' + r;
+                        if (!sectors.has(key)) sectors.set(key, []);
+                        sectors.get(key).push(tile);
+                    }
+                }
+            }
+        }
+        return this._airSectors.get((hex.q >> 3) + ',' + (hex.r >> 3)) ?? [];
     }
 
     checkInterception(proj) {
@@ -2641,18 +2714,36 @@ export class Game {
 
         const steps = Math.max(1, Math.ceil(moveDist / (this.grid.hexSize * 0.5)));
 
+        let previous;
         for (let s = 0; s <= steps; s++) {
             const t = steps === 0 ? 1 : s / steps;
             const sx = prevX + dx * t;
             const sy = prevY + dy * t;
             const hex = this.grid.pixelToHex(sx, sy);
 
-            const eligible = [];
-            for (const tile of this._aasTiles) {
-                if (!tile.owner || tile.owner === proj.owner) continue;
+            if (previous && hex.q === previous.q && hex.r === previous.r) continue;
+            previous = hex;
+
+            let best = null,
+                bestD = Infinity;
+            for (const tile of this._interceptorsAt(hex)) {
+                if (!tile.owner || tile.owner === proj.owner || tile.contested || !(tile.structure.charge > 0))
+                    continue;
+                const d = Hex.distance(hex, tile);
+                if (d > bestD || (d === bestD && axialOrder(tile, best) >= 0)) continue;
+                const range = this._airSectors ? this._sectorRanges.get(tile) : this.displayRange(tile);
+                if (d > range) {
+                    if (
+                        tile.structure.type !== 'AF' ||
+                        tile.structure.level !== 2 ||
+                        !proj.fromQR ||
+                        d > range + GAME_CONFIG.AF3_NAVY_ORIGIN_RANGE
+                    )
+                        continue;
+                    const src = this.grid.getTile(proj.fromQR.q, proj.fromQR.r);
+                    if (!src?.structure || src.buildable || !NAVY_BUILD_TYPES.has(src.structure.type)) continue;
+                }
                 if (this.areAllied(tile.owner, proj.owner)) continue;
-                if (tile.contested) continue;
-                if ((tile.structure.charge || 0) <= 0) continue;
                 // ICBM warheads can only be intercepted by Lv3 interceptors (Iron Dome / Aegis BMD).
                 if (
                     proj.type === 'icbm' &&
@@ -2664,31 +2755,10 @@ export class Game {
                 // KSA THAAD `ballisticOnly`: only intercepts rocket / icbm types.
                 if (tile.structure.stats?.ballisticOnly && proj.type !== 'rocket' && proj.type !== 'icbm') continue;
 
-                let range = this.displayRange(tile);
-                if (tile.structure.type === 'AF' && tile.structure.level === 2 && proj.fromQR) {
-                    const fTile = this.grid.getTile(proj.fromQR.q, proj.fromQR.r);
-                    if (fTile?.structure && !fTile.buildable && NAVY_BUILD_TYPES.has(fTile.structure.type)) {
-                        range += GAME_CONFIG.AF3_NAVY_ORIGIN_RANGE;
-                    }
-                }
-                if (Hex.distance(hex, tile) <= range) eligible.push(tile);
+                best = tile;
+                bestD = d;
             }
-            if (eligible.length === 0) continue;
-
-            let best = eligible[0];
-            let bestD = Hex.distance(best, hex);
-            for (let i = 1; i < eligible.length; i++) {
-                const t = eligible[i];
-                const d = Hex.distance(t, hex);
-                if (d < bestD) {
-                    best = t;
-                    bestD = d;
-                } else if (d === bestD) {
-                    if (t.q < best.q || (t.q === best.q && t.r < best.r)) {
-                        best = t;
-                    }
-                }
-            }
+            if (!best) continue;
             if (proj.fromQR && best.structure.stats.illuminator) {
                 const srcShot = this.grid.getTile(proj.fromQR.q, proj.fromQR.r);
                 if (srcShot) {
@@ -2980,6 +3050,7 @@ export class Game {
         const nearby = this.projectiles
             .filter(
                 (p) =>
+                    !p._removed &&
                     p.interceptable &&
                     p.type !== 'icbm' &&
                     p.owner !== ownerId &&
@@ -2989,7 +3060,8 @@ export class Game {
             .sort(arrivalOrder);
         for (const p of nearby.slice(0, n)) {
             this._removeIncomingHumanThreat(p);
-            this.projectiles.splice(this.projectiles.indexOf(p), 1);
+            p._removed = true;
+            if (!this._resolvingShots) this.projectiles.splice(this.projectiles.indexOf(p), 1);
             if (me?.stats) me.stats.missilesIntercepted++;
         }
     }
@@ -3060,7 +3132,7 @@ export class Game {
     _mfRateBoostMultFor(tile, ownerId) {
         this._ensureIndex();
         let best = 1;
-        for (const t of this._structureTiles) {
+        for (const t of this._factoryBoostTiles) {
             if (t.owner !== ownerId || !t.structure) continue;
             const stats = t.structure.stats;
             if (t.contested || !stats?.mfRateBoost) continue;
@@ -3075,7 +3147,7 @@ export class Game {
         if (!['RL', 'AB', 'SU', 'CV', 'SSG', 'B'].includes(tile.structure.type)) return 1;
         this._ensureIndex();
         let best = 1;
-        for (const t of this._structureTiles) {
+        for (const t of this._launcherBoostTiles) {
             if (t.owner !== ownerId || !t.structure) continue;
             const stats = t.structure.stats;
             if (t.contested || !stats?.launcherRofBoost) continue;
@@ -3113,7 +3185,7 @@ export class Game {
         let bestRange = 0;
         let bestCap = 0,
             protectedLink = false;
-        for (const t of this._structureTiles) {
+        for (const t of this._patriotTiles) {
             if (t.owner !== ownerId || !t.structure) continue;
             const stats = t.structure.stats;
             if (!stats?.aasAuraRange || t.contested) continue;
@@ -3159,9 +3231,7 @@ export class Game {
     spawnBurst(x, y, color, n = 10) {
         if (this.projectiles.length > 85) n = Math.min(n, 7);
         for (let i = 0; i < n; i++) {
-            if (this.particles.length >= GAME_CONFIG.MAX_PARTICLES) {
-                this.particles.shift();
-            }
+            if (this.particles.length >= this.particleLimit) break;
             const a = Math.random() * Math.PI * 2;
             const sp = 0.8 + Math.random() * 2.4;
             this.particles.push({
@@ -3177,15 +3247,16 @@ export class Game {
     }
 
     updateParticles() {
-        for (let i = this.particles.length - 1; i >= 0; i--) {
-            const p = this.particles[i];
+        let live = 0;
+        for (const p of this.particles) {
             p.x += p.vx;
             p.y += p.vy;
             p.vx *= 0.94;
             p.vy *= 0.94;
             p.age++;
-            if (p.age >= p.life) this.particles.splice(i, 1);
+            if (p.age < p.life) this.particles[live++] = p;
         }
+        this.particles.length = live;
     }
 
     pushEvent(ev) {
@@ -3193,7 +3264,9 @@ export class Game {
         if (this.events.length > 40) this.events.shift();
     }
     pruneEvents() {
-        this.events = this.events.filter((e) => this.gameTime - e.t < 3500);
+        if (this.events.length && this.gameTime - this.events[0].t >= 3500) {
+            this.events = this.events.filter((e) => this.gameTime - e.t < 3500);
+        }
     }
 
     // ========================================================================
@@ -3580,6 +3653,7 @@ export class Game {
     //  TERRITORY — additive influence with 1/(radius+1) falloff
     // ========================================================================
     updateBorders() {
+        this._airSectors = null;
         const sources = [];
         for (const tile of this.grid.tiles.values()) {
             if (!isInfluencer(tile.structure)) continue;

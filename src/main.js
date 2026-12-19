@@ -578,10 +578,7 @@ function initWorld(
     game.diplomacyEnabled = campaign ? false : Input.getSetting('diplomacyEnabled') !== false;
     syncBuildKeyLabels();
     renderer = new Renderer(canvas, grid, camera);
-    renderer.settings.screenShake = Input.getSetting('screenShake');
-    renderer.settings.threatRings = Input.getSetting('threatRings') !== false;
-    renderer.settings.hoverRange = Input.getSetting('hoverRange') !== false;
-    renderer.settings.projectileVisual = getProjectileVisualSetting();
+    Object.assign(renderer.settings, Input.visualSettings());
 
     camera.x = 0;
     camera.y = 0;
@@ -625,7 +622,7 @@ function initWorld(
             }
         }
     }
-    renderer.settings.contrast = !!Input.getSetting('contrast-rings');
+
     byId('race').classList.toggle('hidden', !!campaign);
     byId('race-guide').classList.toggle('hidden', !game.ferry && victoryConfig.mode !== 'domination');
     byId('race-guide').textContent = game.ferry ? 'Show piers' : 'Find border';
@@ -1021,6 +1018,7 @@ function openSettings() {
     if (game && !game.paused) setPaused(true);
 
     settingsOverlay.classList.remove('hidden');
+    document.getElementById('settings-body').scrollTop = 0;
     renderKeybindList();
     syncSettingsToggles();
 }
@@ -1084,17 +1082,88 @@ document.getElementById('reset-keybinds-btn')?.addEventListener('click', () => {
     renderKeybindList();
 });
 
-function getProjectileVisualSetting() {
-    const v = Input.getSetting('projectileVisual');
-    if (v === 'none' || v === 'low' || v === 'medium' || v === 'high' || v === 'unlimited') return v;
-    return 'medium';
+const motionPreference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+const effectSwitches = {
+    'opt-screen-shake': 'screenShake',
+    'opt-trails': 'projectileTrails',
+    'opt-particles': 'combatParticles',
+    'opt-idle': 'idleAnimations',
+};
+const effectRows = {
+    'opt-effects-row': 'effects',
+    'opt-projectile-visual-row': 'projectileVisual',
+};
+
+function syncEffects() {
+    const choices = Input.visualSettings();
+    if (renderer) Object.assign(renderer.settings, choices);
+    const system = motionPreference?.matches;
+    const minimal = system || choices.effects === 'minimal';
+    document.body.classList.toggle('minimal-effects', minimal);
+    for (const [id, key] of Object.entries(effectRows)) {
+        document
+            .getElementById(id)
+            .querySelectorAll('button')
+            .forEach((button) => {
+                const selected = button.dataset.value === choices[key];
+                button.classList.toggle('selected', selected);
+                button.setAttribute('aria-pressed', String(selected));
+            });
+    }
+    for (const [id, key] of Object.entries(effectSwitches)) {
+        const control = document.getElementById(id);
+        const noTrails = key === 'projectileTrails' && choices.projectileVisual === 'none';
+        control.disabled = minimal || noTrails;
+        control.checked = !control.disabled && !!choices[key];
+    }
+    document.getElementById('effects-hint').textContent = system
+        ? 'Your device requests reduced motion. Minimal effects stay on while that preference is active.'
+        : choices.effects === 'minimal'
+          ? 'Stops decorative motion and flashes. Build timers and defense charges stay visible.'
+          : choices.effects === 'full'
+            ? 'Keeps your chosen effects in large battles. May slow down busy maps.'
+            : 'Busy battles use fewer sparks and pause idle animations and trails. Your choices return when the map quiets down.';
+    const density = {
+        none: 'Hide missiles and volley counts. Threat rings have their own switch under Visuals.',
+        low: 'Show up to 16 missiles, one per group.',
+        medium: minimal
+            ? 'Show up to 16 missiles.'
+            : choices.effects === 'auto'
+              ? 'Show up to 48 missiles, or 24 in busy battles.'
+              : 'Show up to 48 missiles.',
+        high: 'Show up to 100 missiles.',
+        unlimited: 'Draw every visible missile. Heavy volleys can slow down the game.',
+    };
+    document.getElementById('density-hint').textContent =
+        density[choices.projectileVisual] + ' Every shot still counts.';
 }
+
+for (const [id, key] of Object.entries(effectRows)) {
+    document
+        .getElementById(id)
+        .querySelectorAll('button')
+        .forEach((button) => {
+            button.addEventListener('click', () => {
+                Input.setSetting(key, button.dataset.value);
+                syncEffects();
+            });
+        });
+}
+for (const [id, key] of Object.entries(effectSwitches)) {
+    const control = document.getElementById(id);
+    control.addEventListener('change', () => {
+        Input.setSetting(key, control.checked);
+        syncEffects();
+    });
+}
+motionPreference?.addEventListener('change', syncEffects);
+syncEffects();
 
 function syncSettingsToggles() {
     const qb = document.getElementById('opt-quick-build');
     const hu = document.getElementById('opt-hover-upgrade');
     const dp = document.getElementById('opt-drag-paint');
-    const ss = document.getElementById('opt-screen-shake');
+
     const tr = document.getElementById('opt-threat-rings');
     const hr = document.getElementById('opt-hover-range');
     const fs = document.getElementById('opt-fullscreen');
@@ -1106,7 +1175,7 @@ function syncSettingsToggles() {
     if (qb) qb.checked = Input.getSetting('quickBuild');
     if (hu) hu.checked = Input.getSetting('hoverUpgrade');
     if (dp) dp.checked = Input.getSetting('dragPaintBuild');
-    if (ss) ss.checked = Input.getSetting('screenShake');
+
     if (tr) tr.checked = Input.getSetting('threatRings') !== false;
     if (hr) hr.checked = Input.getSetting('hoverRange') !== false;
     if (fs) fs.checked = !!document.fullscreenElement;
@@ -1117,20 +1186,13 @@ function syncSettingsToggles() {
     if (mx) mx.checked = Input.getSetting('musicEnabled') !== false;
     if (sVol) sVol.value = Math.round((Input.getSetting('sfxVolume') ?? 0.7) * 100);
     if (mVol) mVol.value = Math.round((Input.getSetting('musicVolume') ?? 0.7) * 100);
-    const pvRow = document.getElementById('opt-projectile-visual-row');
-    if (pvRow) {
-        const sel = getProjectileVisualSetting();
-        pvRow.querySelectorAll('.option-btn').forEach((btn) => {
-            btn.classList.toggle('selected', btn.dataset.value === sel);
-        });
-    }
+    syncEffects();
 }
 [
     'opt-quick-build',
     'opt-hover-upgrade',
     'opt-drag-paint',
     'opt-auto-pause-hidden',
-    'opt-screen-shake',
     'opt-threat-rings',
     'opt-hover-range',
     'opt-diplomacy',
@@ -1144,7 +1206,6 @@ function syncSettingsToggles() {
         'opt-hover-upgrade': 'hoverUpgrade',
         'opt-drag-paint': 'dragPaintBuild',
         'opt-auto-pause-hidden': 'autoPauseOnHidden',
-        'opt-screen-shake': 'screenShake',
         'opt-threat-rings': 'threatRings',
         'opt-hover-range': 'hoverRange',
         'opt-diplomacy': 'diplomacyEnabled',
@@ -1153,12 +1214,7 @@ function syncSettingsToggles() {
     }[id];
     el.addEventListener('change', () => {
         Input.setSetting(key, el.checked);
-        if (renderer) {
-            renderer.settings.screenShake = Input.getSetting('screenShake');
-            renderer.settings.threatRings = Input.getSetting('threatRings') !== false;
-            renderer.settings.hoverRange = Input.getSetting('hoverRange') !== false;
-            renderer.settings.projectileVisual = getProjectileVisualSetting();
-        }
+        if (renderer) Object.assign(renderer.settings, Input.visualSettings());
         if (key === 'diplomacyEnabled' && game) {
             issue(game, 'diplomacy', null, el.checked);
             updateDiplomacyBtnVisibility();
@@ -1179,22 +1235,6 @@ function _wireVolumeSlider(id, settingKey, apply) {
 }
 _wireVolumeSlider('opt-sfx-volume', 'sfxVolume', (v) => SFX.setSfxVolume(v));
 _wireVolumeSlider('opt-music-volume', 'musicVolume', (v) => SFX.setMusicVolume(v));
-
-(function wireProjectileVisualRow() {
-    const row = document.getElementById('opt-projectile-visual-row');
-    if (!row) return;
-    row.querySelectorAll('.option-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
-            const v = btn.dataset.value;
-            Input.setSetting('projectileVisual', v);
-            const sel = getProjectileVisualSetting();
-            if (renderer) renderer.settings.projectileVisual = sel;
-            row.querySelectorAll('.option-btn').forEach((b) => {
-                b.classList.toggle('selected', b.dataset.value === sel);
-            });
-        });
-    });
-})();
 
 const fsToggle = document.getElementById('opt-fullscreen');
 if (fsToggle) {
@@ -1528,6 +1568,10 @@ document.addEventListener('visibilitychange', () => {
 //  KEYBOARD via Input module
 // ============================================================================
 function handleInput() {
+    if (settingsOpen) {
+        if (Input.consumePress('cancel')) closeSettings();
+        return;
+    }
     if (!game || document.getElementById('field-guide') || !campaignBriefingOverlay.classList.contains('hidden'))
         return;
 
@@ -1538,9 +1582,7 @@ function handleInput() {
     if (Input.isDown('pan_right')) camera.x -= speed / camera.scale;
 
     if (Input.consumePress('cancel')) {
-        if (!settingsOverlay.classList.contains('hidden')) {
-            closeSettings();
-        } else if (diplomacyOpen) {
+        if (diplomacyOpen) {
             closeDiplomacyPanel();
         } else if (game.isTargeting) {
             game.isTargeting = false;
@@ -3046,7 +3088,7 @@ function loop(time) {
     if (!appEl.classList.contains('hidden') && !game?.ended) handleInput();
     Input.clearFrame();
 
-    if (game && !appEl.classList.contains('hidden')) {
+    if (game && !settingsOpen && !appEl.classList.contains('hidden')) {
         const perf = game.review?.metrics;
         const started = perf ? performance.now() : 0;
         game.update(time, updateAI);
@@ -3081,8 +3123,8 @@ function loop(time) {
             game.campaign.displayOrders = game.campaign.orders?.length;
             syncCampaignBuildQuestPanel();
         }
-        // Training can freeze bots without freezing the economy readout.
-        computeSharedAssessment(game);
+        // Refresh economy estimates at the same cadence as the build panel.
+        if (!game._aiShared || time - lastBuildRefresh > 150) computeSharedAssessment(game);
         renderer.multiSelected = multiSelected;
         renderer.render(game);
         renderer.renderMinimap(miniCanvas, game);
@@ -3109,7 +3151,7 @@ function loop(time) {
         missileRateEl.title =
             'Average missiles per second from active factories · maximum shared demand at continuous use';
 
-        refreshMinimapStatsOverlay();
+        if (time - lastBuildRefresh > 150) refreshMinimapStatsOverlay();
 
         const ownStructCounts = shared?.structuresByPlayer?.get(p1.id);
         const hasMissileLauncher = (ownStructCounts?.RL || 0) > 0 || (ownStructCounts?.AB || 0) > 0;
@@ -3607,6 +3649,7 @@ byId('watch-last').onclick = () => {
     cv.height = window.innerHeight;
     document.body.append(cv);
     const view = new Renderer(cv, review.game.grid, cam);
+    Object.assign(view.settings, Input.visualSettings());
     view.settings.screenShake = false;
     endOverlay.classList.add('hidden');
     const stop = byId('stop-watch');

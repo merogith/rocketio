@@ -36,6 +36,7 @@ function loadSettings() {
     } catch (_) {
         /* use defaults */
     }
+    if (!['auto', 'minimal', 'full'].includes(settings.effects)) settings.effects = 'auto';
     const pv = settings.projectileVisual;
     if (pv !== 'none' && pv !== 'low' && pv !== 'medium' && pv !== 'high' && pv !== 'unlimited') {
         settings.projectileVisual = DEFAULT_SETTINGS.projectileVisual;
@@ -166,6 +167,30 @@ export const Input = {
 
     getSetting(key) {
         return settings[key];
+    },
+
+    visualSettings() {
+        const {
+            effects,
+            projectileVisual,
+            projectileTrails,
+            combatParticles,
+            idleAnimations,
+            screenShake,
+            threatRings,
+            hoverRange,
+        } = settings;
+        return {
+            effects,
+            projectileVisual,
+            projectileTrails,
+            combatParticles,
+            idleAnimations,
+            screenShake,
+            threatRings,
+            hoverRange,
+            contrast: !!settings['contrast-rings'],
+        };
     },
 
     setSetting(key, value) {

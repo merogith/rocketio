@@ -22,6 +22,14 @@ The [GitHub Pages site](https://merogith.github.io/rocketio/) may serve an earli
 
 See [the play guide and balance results](docs/CHANNEL.md) for shared opening codes, repeating a match, optional local diagnostics and the test limits.
 
+## Busy battles
+
+Open **Settings → Battle effects** before or during a skirmish. **Auto** trims sparks, trails and idle motion when the map gets busy. **Minimal** keeps the map still and leaves health, charge, build progress and threat markers visible. For a quiet board, pair it with **Missiles on screen → None**. **Full** keeps your chosen effects. Your browser saves those choices. A device preference for reduced motion takes priority.
+
+The missile limit controls what you see. Every missile still flies, gets checked for interception and resolves automatically. A multiplier on a volley counts visible shots from the same player of the same type heading for one hex.
+
+To compare display modes, set `CHROMIUM_PATH` to a Chromium executable and run `node tools/profile-battle.js`. It runs a seeded, crowded board in each mode, reports mean and 95th-percentile frame and CPU timings in milliseconds, and compares combat totals. This focused test advances one combat step per frame. It excludes AI turns, economy ticks and the main HUD, so use it to compare builds on the same machine.
+
 ## Private online playtest
 
 Extract **RocketIO-rooms** and run `node server/index.js` with Node 20 or later. Open http://127.0.0.1:4179/ and choose **Private 1v1**. One player shares the invite and both players ready up. Choose Regime Change, Blitz 15 or Ferry Run. Games run at fixed speed with a 30-second reconnect allowance per seat. Rematches reverse sides and show the two-game score. See [running a trusted LAN or HTTPS host](docs/ROOMS.md). Static hosts support solo play. All nations are available for comparative testing.

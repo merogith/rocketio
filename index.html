@@ -393,7 +393,40 @@
                     <button id="settings-close" class="tut-nav-btn">CLOSE</button>
                 </div>
                 <div class="tutorial-body settings-body" id="settings-body">
-                    <h3>KEYBINDS</h3>
+                    <h3>Battle effects</h3>
+                    <div class="battle-settings">
+                        <div class="option-row" id="opt-effects-row" role="group" aria-label="Battle effects">
+                            <button type="button" class="option-btn" data-value="auto">Auto</button>
+                            <button type="button" class="option-btn" data-value="minimal">Minimal</button>
+                            <button type="button" class="option-btn" data-value="full">Full</button>
+                        </div>
+                        <p id="effects-hint" aria-live="polite"></p>
+                        <div class="effect-checks">
+                            <label class="toggle-row"><input type="checkbox" id="opt-trails" />Missile trails</label>
+                            <label class="toggle-row"
+                                ><input type="checkbox" id="opt-particles" />Sparks &amp; flashes</label
+                            >
+                            <label class="toggle-row"><input type="checkbox" id="opt-idle" />Idle animations</label>
+                            <label class="toggle-row"
+                                ><input type="checkbox" id="opt-screen-shake" />Screen shake</label
+                            >
+                        </div>
+                        <h4>Missiles on screen</h4>
+                        <div
+                            class="option-row settings-projectile-row"
+                            id="opt-projectile-visual-row"
+                            role="group"
+                            aria-label="Missiles on screen"
+                        >
+                            <button type="button" class="option-btn" data-value="none">None</button>
+                            <button type="button" class="option-btn" data-value="low">Low</button>
+                            <button type="button" class="option-btn" data-value="medium">Medium</button>
+                            <button type="button" class="option-btn" data-value="high">High</button>
+                            <button type="button" class="option-btn" data-value="unlimited">All</button>
+                        </div>
+                        <p id="density-hint" aria-live="polite"></p>
+                    </div>
+                    <h3 style="margin-top: 24px">Keybinds</h3>
                     <div id="keybind-list" class="keybind-list"></div>
                     <button id="reset-keybinds-btn" class="action-btn" style="margin-top: 12px">
                         RESET TO DEFAULTS
@@ -436,13 +469,13 @@
                             ><input type="checkbox" id="collect-stats" /><span
                                 >Record local match data (next skirmish)</span
                             ></label
-                        ><label class="toggle-row"
-                            ><input type="checkbox" id="opt-screen-shake" /><span>Screen Shake</span></label
                         >
                         <label class="toggle-row"
                             ><input type="checkbox" id="opt-threat-rings" checked /><span
                                 >Threat rings &amp; warnings</span
-                            ><span class="toggle-desc">Damage pulse, incoming missile rings on your tiles</span></label
+                            ><span class="toggle-desc"
+                                >Mark your tiles under fire, even with missiles hidden</span
+                            ></label
                         >
                         <label class="toggle-row"
                             ><input type="checkbox" id="opt-hover-range" checked /><span>Hover range preview</span
@@ -450,20 +483,6 @@
                                 >Show weapon / aura range when hovering a friendly structure</span
                             ></label
                         >
-                        <div class="settings-option-block">
-                            <span class="settings-inline-label">Projectile density</span>
-                            <span class="toggle-desc" style="display: block; margin: 4px 0 8px"
-                                >Limits drawn missiles/tracers (gameplay unchanged). Thin stacks to the same hex &amp;
-                                type. None hides projectiles entirely; impacts &amp; damage numbers still show.</span
-                            >
-                            <div class="option-row settings-projectile-row" id="opt-projectile-visual-row">
-                                <button type="button" class="option-btn" data-value="none">None</button>
-                                <button type="button" class="option-btn" data-value="low">Low</button>
-                                <button type="button" class="option-btn selected" data-value="medium">Med</button>
-                                <button type="button" class="option-btn" data-value="high">High</button>
-                                <button type="button" class="option-btn" data-value="unlimited">All</button>
-                            </div>
-                        </div>
                         <label class="toggle-row"
                             ><input type="checkbox" id="opt-fullscreen" /><span>Fullscreen</span
                             ><span class="toggle-desc">Toggle browser fullscreen mode</span></label

@@ -1,5 +1,6 @@
 import { drawChannel } from './channel.js';
-import { COLORS, PROJECTILE_VISUAL_PRESETS } from '../core/constants.js';
+import { effectBudget, selectShots } from './effects.js';
+import { COLORS, DEFAULT_SETTINGS } from '../core/constants.js';
 import { paintMark } from './marks.js';
 import { paintRelief, seaColor } from './chart.js';
 import { FACTION_UNIT_STATS } from '../data/factionUnits.js';
@@ -32,13 +33,26 @@ export class Renderer {
         this.motion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
         this.radarAngle = 0;
         this.time = 0;
-        this.settings = { screenShake: true, threatRings: true, hoverRange: true, projectileVisual: 'medium' };
+        this.settings = { ...DEFAULT_SETTINGS };
+        this.budget = effectBudget(this.settings, !!this.motion?.matches, false);
         this.multiSelected = [];
     }
 
     render(gameState) {
         const { ctx, canvas } = this;
-        this.reducedMotion = !!this.motion?.matches;
+        const now = performance.now();
+        // Hysteresis prevents detail from flickering on and off as a volley ends.
+        const ms = now - (this._frameAt ?? now);
+        this._frameAt = now;
+        if (ms > 0 && ms < 250 && !gameState.paused) this._frameMs = (this._frameMs ?? 16) * 0.9 + ms * 0.1;
+        const shots = gameState.projectiles.length;
+        const buildings = gameState._structureTiles.length;
+        if (shots >= 64 || buildings >= 160 || this._frameMs > 27) this.busy = true;
+        else if (shots < 36 && buildings < 120 && (this._frameMs ?? 16) < 21) this.busy = false;
+        this.budget = effectBudget(this.settings, !!this.motion?.matches, this.busy);
+        gameState.particleLimit = this.budget.particles;
+        if (gameState.particles.length > gameState.particleLimit) gameState.particles.length = gameState.particleLimit;
+        this.reducedMotion = this.budget.minimal;
         this.time = this.reducedMotion ? 0 : (gameState.gameTime ?? 0);
 
         this._cw = canvas.clientWidth || canvas.width;
@@ -53,23 +67,22 @@ export class Renderer {
         ctx.translate(sx, sy);
 
         ctx.clearRect(-10, -10, this._cw + 20, this._ch + 20);
-        this.drawGridBackdrop();
-        this.drawTiles(gameState);
+        this.drawBoard(gameState);
         this.drawRangeRing(gameState);
         this.drawBuildGhost(gameState);
         this.drawAllTargetLines(gameState);
         this.drawProjectiles(gameState);
-        if (!this.reducedMotion) this.drawParticles(gameState);
+        if (this.budget.particles) this.drawParticles(gameState);
         this.drawSelection(gameState);
         this.drawTargetDragPreview(gameState);
-        this.drawHitCallouts(gameState);
+        if (this.settings.threatRings && !this.budget.light) this.drawHitCallouts(gameState);
         drawChannel(this, gameState);
         this.drawCampaignBuildTutorialRing(gameState);
         if (gameState.campaign?.objective) this.drawObjectives(gameState);
         if (this.settings.threatRings) this.drawThreatIndicators(gameState);
 
         ctx.restore();
-        if (!this.reducedMotion) this.radarAngle = (this.radarAngle + 0.015) % (Math.PI * 2);
+        if (this.budget.idle) this.radarAngle = (this.radarAngle + 0.015) % (Math.PI * 2);
     }
 
     _computeVisibleTiles() {
@@ -77,13 +90,86 @@ export class Renderer {
         const buffer = grid.hexSize * 2 * camera.scale;
         const w = canvas.clientWidth || canvas.width;
         const h = canvas.clientHeight || canvas.height;
+        const key = [w, h, canvas.width, canvas.height, camera.x, camera.y, camera.scale].join(',');
+        if (this._viewport === key) return;
+        this._viewport = key;
+        this._boardValid = false;
         const list = this._visibleTiles || (this._visibleTiles = []);
         list.length = 0;
         for (const tile of grid.tiles.values()) {
             const pos = grid.hexToPixel(tile.q, tile.r);
             const sp = camera.worldToScreen(pos.x, pos.y, w, h);
             if (sp.x < -buffer || sp.x > w + buffer || sp.y < -buffer || sp.y > h + buffer) continue;
-            list.push({ tile, sx: sp.x, sy: sp.y });
+            list.push({ tile, key: tile.q + ',' + tile.r, sx: sp.x, sy: sp.y });
+        }
+    }
+
+    // Cache one viewport, never an entire world. Keep HP, reloads, build timers,
+    // selection, aiming and combat on top. Hidden tiles only read fog memory.
+    drawBoard(g) {
+        if (this.budget.idle || !this.canvas.ownerDocument) {
+            this._boardValid = false;
+            this.drawGridBackdrop();
+            this.drawTiles(g);
+            return;
+        }
+        const human = g.players[g.humanId - 1];
+        const allies = g.players.map((p) => (g.areAllied?.(p.id, g.humanId) ? 1 : 0)).join('');
+        let dirty = !this._boardValid || this._allies !== allies;
+        this._allies = allies;
+        for (const v of this._visibleTiles) {
+            const visible = human.fogVisible.has(v.key),
+                explored = human.fogExplored.has(v.key);
+            const t = visible ? v.tile : explored ? human.memory.get(v.key) : null;
+            const s = visible ? t.structure : t;
+            const target = s?.target;
+            if (
+                v.visible !== visible ||
+                v.explored !== explored ||
+                v.owner !== t?.owner ||
+                v.contested !== t?.contested ||
+                v.type !== s?.type ||
+                v.level !== s?.level ||
+                v.tq !== target?.q ||
+                v.tr !== target?.r
+            ) {
+                dirty = true;
+                v.visible = visible;
+                v.explored = explored;
+                v.owner = t?.owner;
+                v.contested = t?.contested;
+                v.type = s?.type;
+                v.level = s?.level;
+                v.tq = target?.q;
+                v.tr = target?.r;
+            }
+        }
+        const { canvas, ctx } = this;
+        const board = (this._board ??= canvas.ownerDocument.createElement('canvas'));
+        if (dirty) {
+            if (board.width !== canvas.width || board.height !== canvas.height) {
+                board.width = canvas.width;
+                board.height = canvas.height;
+            }
+            const clock = this.time;
+            this.ctx = board.getContext('2d');
+            this.ctx.setTransform(canvas.width / this._cw, 0, 0, canvas.height / this._ch, 0, 0);
+            this.time = 0;
+            this._staticPass = true;
+            try {
+                this.drawGridBackdrop();
+                this.drawTiles(g);
+                this._boardValid = true;
+            } finally {
+                this.ctx = ctx;
+                this.time = clock;
+                this._staticPass = false;
+            }
+        }
+        ctx.drawImage(board, 0, 0, this._cw, this._ch);
+        const size = this.grid.hexSize * this.camera.scale;
+        for (const { tile, visible, sx, sy } of this._visibleTiles) {
+            if (visible && tile.structure) this.drawStatus(sx, sy, size, tile, tile.structure, tile.hp, tile.maxHp, g);
         }
     }
 
@@ -451,8 +537,13 @@ export class Renderer {
             }
         }
 
-        // HP bar
-        if (isVisible && hp < maxHp && maxHp > 0) {
+        if (!this._staticPass && isVisible && gameState)
+            this.drawStatus(x, y, size, tile, structure, hp, maxHp, gameState);
+    }
+
+    drawStatus(x, y, size, tile, structure, hp, maxHp, gameState) {
+        const { ctx } = this;
+        if (hp < maxHp && maxHp > 0) {
             const barW = size * 1.2;
             const barH = 3;
             ctx.fillStyle = 'rgba(255,0,0,0.85)';
@@ -461,10 +552,7 @@ export class Renderer {
             ctx.fillRect(x - barW / 2, y + size * 0.6, barW * (hp / maxHp), barH);
         }
 
-        // Idle animations (only for visible tiles on screen)
-        if (isVisible && gameState) {
-            this.drawIdleAnim(x, y, size, tile, structure, gameState);
-        }
+        this.drawIdleAnim(x, y, size, tile, structure, gameState);
     }
 
     // ------------------------------------------------------------------ BARRACKS BUNKER
@@ -591,7 +679,7 @@ export class Renderer {
         const t = this.time;
 
         // AAS radar sweep
-        if (structure.stats?.chargeCap && structure.charge !== undefined) {
+        if (this.budget.idle && structure.stats?.chargeCap && structure.charge !== undefined) {
             const cap = gameState.chargeCapacity(tile);
             const chargeRatio = (structure.charge || 0) / cap;
             const angle = (t * 0.002) % (Math.PI * 2);
@@ -636,6 +724,7 @@ export class Renderer {
             ctx.restore();
         }
 
+        if (!this.budget.idle) return;
         // Gov pulse ring
         if (structure.type === 'G') {
             const pulse = Math.sin(t * 0.003) * 0.5 + 0.5;
@@ -651,7 +740,7 @@ export class Renderer {
 
         // Damaged structure sparks
         if (tile.hp < tile.maxHp * 0.5 && tile.hp > 0) {
-            if (!this.reducedMotion && Math.random() < 0.03) {
+            if (this.budget.particles && Math.random() < 0.03) {
                 const sx = x + (Math.random() - 0.5) * size * 0.8;
                 const sy = y + (Math.random() - 0.5) * size * 0.8;
                 ctx.save();
@@ -826,7 +915,7 @@ export class Renderer {
         const { ctx, camera, grid } = this;
         const humanId = gameState.humanId;
         ctx.save();
-        for (const tile of grid.tiles.values()) {
+        for (const tile of gameState._structureTiles) {
             if (!tile.structure || tile.owner !== humanId) continue;
             if (!TARGETABLE_TYPES.has(tile.structure.type)) continue;
             const tgt = tile.structure.target;
@@ -859,85 +948,10 @@ export class Renderer {
         ctx.restore();
     }
 
-    /**
-     * Visual-only subset: thins same-target same-type stacks and caps global draw count.
-     * Game logic still uses full `gameState.projectiles`.
-     */
-    _visibleProjectilesForRender(gameState) {
-        const projs = gameState.projectiles.filter(
-            (p) =>
-                p.owner === gameState.humanId ||
-                !gameState.isVisibleTo ||
-                gameState.isVisibleTo(this.grid.pixelToHex(p.x, p.y), gameState.humanId)
-        );
-        this.groups = new Map();
-        for (const shot of projs) {
-            const k = [shot.owner, shot.targetQR.q, shot.targetQR.r, shot.type].join(',');
-            if (!this.groups.has(k)) this.groups.set(k, { shot, count: 0 });
-            this.groups.get(k).count++;
-        }
-        const mode =
-            this.settings.projectileVisual &&
-            Object.prototype.hasOwnProperty.call(PROJECTILE_VISUAL_PRESETS, this.settings.projectileVisual)
-                ? this.settings.projectileVisual
-                : 'medium';
-        const preset = PROJECTILE_VISUAL_PRESETS[mode];
-        if (preset == null) return projs;
-
-        const { global: G, perTargetType: K } = preset;
-        const groupKey = (p) => `${p.targetQR.q},${p.targetQR.r}|${p.type}`;
-        const groups = new Map();
-        for (const p of projs) {
-            const k = groupKey(p);
-            if (!groups.has(k)) groups.set(k, []);
-            groups.get(k).push(p);
-        }
-
-        const picked = [];
-        for (const arr of groups.values()) {
-            const n = arr.length;
-            if (n <= K) {
-                picked.push(...arr);
-                continue;
-            }
-            const byProgress = arr.slice().sort((a, b) => {
-                const da = Math.hypot(a.targetX - a.x, a.targetY - a.y);
-                const db = Math.hypot(b.targetX - b.x, b.targetY - b.y);
-                return da - db;
-            });
-            if (K === 1) {
-                picked.push(byProgress[Math.floor((n - 1) / 2)]);
-                continue;
-            }
-            for (let j = 0; j < K; j++) {
-                const idx = Math.round((j * (n - 1)) / (K - 1));
-                picked.push(byProgress[idx]);
-            }
-        }
-
-        if (picked.length <= G) return picked;
-
-        const byTarget = new Map();
-        for (const p of picked) {
-            const tk = `${p.targetQR.q},${p.targetQR.r}`;
-            if (!byTarget.has(tk)) byTarget.set(tk, []);
-            byTarget.get(tk).push(p);
-        }
-        const queues = Array.from(byTarget.values());
-        const out = [];
-        let qi = 0;
-        while (out.length < G && queues.some((q) => q.length)) {
-            const q = queues[qi % queues.length];
-            if (q.length) out.push(q.shift());
-            qi++;
-        }
-        return out;
-    }
-
     // ------------------------------------------------------------------ PROJECTILES (per-type visuals)
     drawProjectiles(gameState) {
         const { ctx, camera } = this;
-        const visible = this._visibleProjectilesForRender(gameState);
+        const visible = selectShots(this, gameState);
         for (const p of visible) {
             const sp = camera.worldToScreen(p.x, p.y, this._cw, this._ch);
             const sc = camera.scale;
@@ -950,43 +964,25 @@ export class Renderer {
                 ctx.strokeRect(-5, -5, 10, 10);
                 ctx.restore();
             }
-            // Trail
-            if (p.trail && p.trailPts.length > 1) {
-                ctx.save();
-                for (let i = 0; i < p.trailPts.length - 1; i++) {
-                    const a = p.trailPts[i],
-                        b = p.trailPts[i + 1];
-                    const pa = camera.worldToScreen(a.x, a.y, this._cw, this._ch);
-                    const pb = camera.worldToScreen(b.x, b.y, this._cw, this._ch);
-                    const alpha = (i / p.trailPts.length) * 0.6;
-                    ctx.globalAlpha = alpha;
-
-                    if (p.type === 'rocket') {
-                        ctx.strokeStyle = '#ffcf93';
-                        ctx.lineWidth = (4 - (i / p.trailPts.length) * 2.5) * sc;
-                    } else if (p.type === 'airstrike') {
-                        ctx.strokeStyle = 'rgba(255, 255, 255, 0.8)';
-                        ctx.lineWidth = 1.5 * sc;
-                    } else if (p.type === 'drone') {
-                        ctx.strokeStyle = 'rgba(120, 200, 255, 0.7)';
-                        ctx.lineWidth = 1 * sc;
-                    } else if (p.type === 'navy') {
-                        ctx.strokeStyle = 'rgba(80, 160, 200, 0.8)';
-                        ctx.lineWidth = 2 * sc;
-                    } else if (p.type === 'cruise') {
-                        ctx.strokeStyle = 'rgba(140, 180, 210, 0.75)';
-                        ctx.lineWidth = 1.5 * sc;
-                    } else {
-                        ctx.strokeStyle = p.color || 'white';
-                        ctx.lineWidth = 2 * sc;
-                    }
-                    ctx.beginPath();
-                    ctx.moveTo(pa.x, pa.y);
-                    ctx.lineTo(pb.x, pb.y);
-                    ctx.stroke();
-                }
+            // Shots move in a straight line. Derive a short trail at draw time
+            // instead of storing a moving array of points for every missile.
+            if (this.budget.trails && p.trail && p.originX != null) {
+                const dx = p.originX - p.x,
+                    dy = p.originY - p.y;
+                const f = Math.min(1, (p.speed * 9) / (Math.hypot(dx, dy) || 1)) * sc;
+                ctx.globalAlpha = 0.46;
+                ctx.strokeStyle = p.type === 'rocket' ? '#ffcf93' : p.color || '#fff';
+                ctx.lineWidth = Math.max(1, 2 * sc);
+                ctx.beginPath();
+                ctx.moveTo(sp.x, sp.y);
+                ctx.lineTo(sp.x + dx * f, sp.y + dy * f);
+                ctx.stroke();
                 ctx.globalAlpha = 1;
-                ctx.restore();
+            }
+            if (this.budget.light && p.type !== 'rocket' && p.type !== 'icbm') {
+                ctx.fillStyle = p.color || '#fff';
+                ctx.fillRect(sp.x - 2, sp.y - 2, 4, 4);
+                continue;
             }
 
             // Projectile head
@@ -1107,6 +1103,7 @@ export class Renderer {
         const { ctx, camera } = this;
         for (const p of gameState.particles) {
             const sp = camera.worldToScreen(p.x, p.y, this._cw, this._ch);
+            if (sp.x < -6 || sp.x > this._cw + 6 || sp.y < -6 || sp.y > this._ch + 6) continue;
             const alpha = 1 - p.age / p.life;
             ctx.globalAlpha = alpha;
             ctx.fillStyle = p.color;
@@ -1243,14 +1240,16 @@ export class Renderer {
     drawHitCallouts(gameState) {
         const { ctx, camera, grid } = this;
         const now = gameState.gameTime || performance.now();
+        const marked = new Set();
         for (const ev of gameState.events) {
             if (ev.kind !== 'hit') continue;
             const tile = grid.getTile(ev.tile.q, ev.tile.r);
-            if (!tile) continue;
+            if (!tile || marked.has(tile)) continue;
             const pos = grid.hexToPixel(tile.q, tile.r);
             const sp = camera.worldToScreen(pos.x, pos.y, this._cw, this._ch);
             const age = (now - ev.t) / 1500;
-            if (age > 1) continue;
+            if (age > 1 || sp.x < -80 || sp.x > this._cw + 80 || sp.y < -80 || sp.y > this._ch + 80) continue;
+            marked.add(tile);
             const alpha = 1 - age;
             const radius = this.reducedMotion ? 30 : 30 + age * 50;
             ctx.save();
@@ -1272,7 +1271,8 @@ export class Renderer {
         for (const v of this._visibleTiles) {
             const tile = v.tile;
             if (tile.owner !== humanId || !tile.structure) continue;
-            const timeSinceDmg = now - (tile.lastDamageTime || 0);
+            if (!tile.lastDamageTime) continue;
+            const timeSinceDmg = now - tile.lastDamageTime;
             if (timeSinceDmg > 2000 || timeSinceDmg <= 0) continue;
 
             const pulse = Math.sin(this.time * 0.008) * 0.3 + 0.5;
@@ -1285,64 +1285,51 @@ export class Renderer {
             ctx.restore();
         }
 
-        // Incoming projectile threat preview — directional arrows from each projectile to its human-owned target.
-        // Telegraphs WHO is being hit and FROM WHERE, so the player has a couple seconds to react.
-        const projectiles = gameState.projectiles;
-        if (projectiles && projectiles.length) {
-            const pulse = 0.55 + Math.sin(this.time * 0.012) * 0.35;
-            for (const p of projectiles) {
-                if (!p.targetQR) continue;
-                const tile = grid.getTile(p.targetQR.q, p.targetQR.r);
-                if (!tile || tile.owner !== humanId) continue;
-
-                const targetScreen = camera.worldToScreen(p.targetX, p.targetY, this._cw, this._ch);
-                const projScreen = camera.worldToScreen(p.x, p.y, this._cw, this._ch);
-
-                const dx = targetScreen.x - projScreen.x;
-                const dy = targetScreen.y - projScreen.y;
-                const dist = Math.hypot(dx, dy);
-                if (dist < 4) continue;
-
-                // Pull the arrow tip slightly off the target so it points AT the hex, not into it.
-                const ux = dx / dist,
-                    uy = dy / dist;
-                const tipX = targetScreen.x - ux * sz * 0.6;
-                const tipY = targetScreen.y - uy * sz * 0.6;
-
-                ctx.save();
-                ctx.strokeStyle = `rgba(255, 80, 40, ${0.85 * pulse})`;
-                ctx.fillStyle = `rgba(255, 80, 40, ${0.85 * pulse})`;
-                ctx.lineWidth = 2.5;
-                ctx.setLineDash([8, 5]);
-                ctx.beginPath();
-                ctx.moveTo(projScreen.x, projScreen.y);
-                ctx.lineTo(tipX, tipY);
-                ctx.stroke();
-                ctx.setLineDash([]);
-
-                // Arrowhead
-                const head = Math.max(8, sz * 0.35);
-                const ang = Math.atan2(uy, ux);
-                ctx.beginPath();
-                ctx.moveTo(tipX, tipY);
-                ctx.lineTo(tipX - Math.cos(ang - 0.45) * head, tipY - Math.sin(ang - 0.45) * head);
-                ctx.lineTo(tipX - Math.cos(ang + 0.45) * head, tipY - Math.sin(ang + 0.45) * head);
-                ctx.closePath();
-                ctx.fill();
-
-                // Target hex pulse outline
-                ctx.strokeStyle = `rgba(255, 80, 40, ${0.5 * pulse})`;
-                ctx.lineWidth = 2;
-                ctx.beginPath();
-                ctx.arc(targetScreen.x, targetScreen.y, sz * 1.12, 0, Math.PI * 2);
-                ctx.stroke();
-                ctx.restore();
-            }
+        // One ring per threatened hex. A short bearing points toward the
+        // nearest inbound shot without tracing a path across the entire board.
+        const threats = new Map();
+        for (const p of gameState.projectiles) {
+            if (p.owner === humanId || !p.targetQR) continue;
+            const t = grid.getTile(p.targetQR.q, p.targetQR.r);
+            if (t?.owner !== humanId) continue;
+            const d = (p.targetX - p.x) ** 2 + (p.targetY - p.y) ** 2;
+            if (!threats.has(t) || d < threats.get(t).d) threats.set(t, { p, d });
         }
+        const pulse = this.budget.light ? 0.86 : 0.72 + Math.sin(this.time * 0.008) * 0.18;
+        ctx.save();
+        ctx.strokeStyle = '#ff8055';
+        ctx.globalAlpha = pulse;
+        ctx.lineWidth = 2;
+        let arrows = this.budget.shots ? this.budget.warnings : 0;
+        for (const { p, d } of threats.values()) {
+            const { x, y } = camera.worldToScreen(p.targetX, p.targetY, this._cw, this._ch);
+            if (x < -sz || y < -sz || x > this._cw + sz || y > this._ch + sz) continue;
+            const radius = sz * 1.02;
+            ctx.beginPath();
+            ctx.arc(x, y, radius, 0, 2 * Math.PI);
+            ctx.stroke();
+            if (!arrows || d * camera.scale ** 2 < radius ** 2) continue;
+            arrows--;
+            const len = Math.sqrt(d),
+                ux = (p.x - p.targetX) / len,
+                uy = (p.y - p.targetY) / len;
+            const tx = x + ux * radius,
+                ty = y + uy * radius;
+            ctx.beginPath();
+            ctx.moveTo(tx + ux * 7 - uy * 4, ty + uy * 7 + ux * 4);
+            ctx.lineTo(tx, ty);
+            ctx.lineTo(tx + ux * 7 + uy * 4, ty + uy * 7 - ux * 4);
+            ctx.stroke();
+        }
+        ctx.restore();
     }
 
     // ------------------------------------------------------------------ MINIMAP
     renderMinimap(miniCanvas, gameState) {
+        const now = performance.now();
+        if (this._miniViewport === this._viewport && now - this._miniAt < (this.budget.light ? 200 : 100)) return;
+        this._miniAt = now;
+        this._miniViewport = this._viewport;
         const mctx = miniCanvas.getContext('2d');
         const W = miniCanvas.width,
             H = miniCanvas.height;
@@ -1425,6 +1412,7 @@ export class Renderer {
         mctx.lineWidth = 1;
         mctx.strokeRect(vx, vy, vw, vh);
 
+        if (!this.budget.idle) return;
         // Radar sweep
         mctx.save();
         const sweepGrad = mctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) / 2);
