@@ -1,3 +1,4 @@
+import { drawChannel } from './channel.js';
 import { COLORS, PROJECTILE_VISUAL_PRESETS } from '../core/constants.js';
 import { paintMark } from './marks.js';
 import { paintRelief, seaColor } from './chart.js';
@@ -62,6 +63,7 @@ export class Renderer {
         this.drawSelection(gameState);
         this.drawTargetDragPreview(gameState);
         this.drawHitCallouts(gameState);
+        drawChannel(this, gameState);
         this.drawCampaignBuildTutorialRing(gameState);
         if (gameState.campaign?.objective) this.drawObjectives(gameState);
         if (this.settings.threatRings) this.drawThreatIndicators(gameState);
@@ -808,6 +810,12 @@ export class Renderer {
                 this.hexPath(sp.x, sp.y, size * 0.92);
                 ctx.fillStyle = fillColor;
                 ctx.fill();
+                if (this.settings.contrast && Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr)) === radius) {
+                    ctx.setLineDash([5, 2]);
+                    ctx.lineWidth = 1.7;
+                    ctx.strokeStyle = '#fff4a8';
+                    ctx.stroke();
+                }
             }
         }
         ctx.restore();
@@ -856,7 +864,18 @@ export class Renderer {
      * Game logic still uses full `gameState.projectiles`.
      */
     _visibleProjectilesForRender(gameState) {
-        const projs = gameState.projectiles;
+        const projs = gameState.projectiles.filter(
+            (p) =>
+                p.owner === gameState.humanId ||
+                !gameState.isVisibleTo ||
+                gameState.isVisibleTo(this.grid.pixelToHex(p.x, p.y), gameState.humanId)
+        );
+        this.groups = new Map();
+        for (const shot of projs) {
+            const k = [shot.owner, shot.targetQR.q, shot.targetQR.r, shot.type].join(',');
+            if (!this.groups.has(k)) this.groups.set(k, { shot, count: 0 });
+            this.groups.get(k).count++;
+        }
         const mode =
             this.settings.projectileVisual &&
             Object.prototype.hasOwnProperty.call(PROJECTILE_VISUAL_PRESETS, this.settings.projectileVisual)
@@ -923,6 +942,14 @@ export class Renderer {
             const sp = camera.worldToScreen(p.x, p.y, this._cw, this._ch);
             const sc = camera.scale;
 
+            if (p.interceptable === false) {
+                ctx.save();
+                ctx.translate(sp.x, sp.y);
+                ctx.rotate(Math.PI / 4);
+                ctx.strokeStyle = '#fff3c7';
+                ctx.strokeRect(-5, -5, 10, 10);
+                ctx.restore();
+            }
             // Trail
             if (p.trail && p.trailPts.length > 1) {
                 ctx.save();

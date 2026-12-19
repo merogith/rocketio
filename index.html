@@ -42,7 +42,8 @@
             <canvas id="duel-board" class="hidden"></canvas>
             <div id="duel-hud" class="hidden">
                 <header class="glass">
-                    <b id="duel-economy"></b><button class="option-btn" id="duel-guide">Guide</button
+                    <b id="duel-economy"></b><span id="duel-goal"></span
+                    ><button class="option-btn" id="duel-guide">Guide</button
                     ><button id="duel-center" class="option-btn">Center</button
                     ><button class="option-btn" id="duel-surrender">Surrender</button>
                 </header>
@@ -285,10 +286,42 @@
                                     <button class="option-btn" data-value="regime_change">Regime Change</button>
                                     <button class="option-btn" data-value="blitz">Blitz</button>
                                     <button class="option-btn" data-value="last_stand">Last Stand</button>
+                                    <button class="option-btn" data-value="ferry_run">Ferry Run</button>
                                 </div>
                                 <div id="victory-sub-picker" class="option-row sub-picker hidden"></div>
                             </div>
 
+                            <div id="crossing-brief" class="hidden">
+                                <strong>Ferry Run · 1v1</strong>
+                                <p>
+                                    Build a Port near either pier. Each supplied pier earns one second of control per
+                                    second. Most time at the horn wins the crossing.
+                                </p>
+                                <p>
+                                    Win two of three one-minute crossings. A tied match goes to the center lamp. Hold it
+                                    for 10 seconds within 45 seconds. Protect your last Government.
+                                </p>
+                                <label for="ferry-rival">Rival nation</label
+                                ><select class="menu-select" id="ferry-rival">
+                                    <option value="">Random</option>
+                                </select>
+                            </div>
+                            <div class="chart-options">
+                                <label><input id="plan-start" type="checkbox" /> Plan first</label
+                                ><label
+                                    id="fair-label"
+                                    title="Try starts with similar opening income and coastal access"
+                                    ><input id="fair-start" type="checkbox" checked /> Fair starts</label
+                                ><input
+                                    id="seed-code"
+                                    type="text"
+                                    autocomplete="off"
+                                    aria-label="Seed or opening code"
+                                    placeholder="Seed or opening code"
+                                    maxlength="160"
+                                />
+                            </div>
+                            <small id="chart-help"></small>
                             <button type="button" id="play-btn" class="play-button">
                                 Launch skirmish <span class="play-icon" aria-hidden="true">&#9654;</span>
                             </button>
@@ -297,7 +330,9 @@
                             <p>Choose a map to host or enter a code to join. Both players need the same room server.</p>
                             <select class="menu-select" id="duel-map" aria-label="Room map">
                                 <option value="pangaea">Pangaea</option>
-                                <option value="inland_sea">Inland Sea</option>
+                                <option value="inland_sea">Inland Sea · Regime Change</option>
+                                <option value="short_blitz">Pangaea · Blitz 15</option>
+                                <option value="ferry_run">Ferry Run · North Channel</option>
                             </select>
                             <button class="option-btn" id="create-duel">Create room</button>
                             <input id="invite" aria-label="Invite code" maxlength="12" placeholder="Invite code" />
@@ -394,6 +429,14 @@
                     <h3 style="margin-top: 24px">VISUALS</h3>
                     <div class="settings-toggles">
                         <label class="toggle-row"
+                            ><input type="checkbox" id="contrast-rings" /><span>High contrast ranges</span></label
+                        ><label class="toggle-row"
+                            ><input type="checkbox" id="large-hud" /><span>Larger interface</span></label
+                        ><label class="toggle-row"
+                            ><input type="checkbox" id="collect-stats" /><span
+                                >Record local match data (next skirmish)</span
+                            ></label
+                        ><label class="toggle-row"
                             ><input type="checkbox" id="opt-screen-shake" /><span>Screen Shake</span></label
                         >
                         <label class="toggle-row"
@@ -518,10 +561,25 @@
                     <button id="gear-btn" class="gear-button" title="Menu">⚙</button>
                 </div>
 
+                <div id="race" class="hidden">
+                    <span id="race-text"></span
+                    ><button id="repeat-dispatch" title="Repeat last dispatch" hidden>↻</button
+                    ><button id="race-guide" class="hidden">Show piers</button
+                    ><span id="dispatch" role="status" class="hidden"></span>
+                </div>
+                <div id="blueprint" class="hidden">
+                    <b id="plan-label">Plan your opening</b><span id="plan-help"></span>
+                    <div>
+                        <button id="plan-scout">Scout frontier</button><button id="plan-defense">Cover home</button
+                        ><button id="plan-port">Secure harbor</button><button id="plan-undo">Undo</button
+                        ><button id="plan-go">Start</button>
+                    </div>
+                </div>
                 <div id="campaign-quest" class="campaign-quest glass hidden">
                     <div class="cq-label">OBJECTIVE</div>
                     <div id="campaign-quest-primary" class="cq-text cq-primary"></div>
                     <div id="campaign-quest-hint" class="cq-text cq-hint"></div>
+                    <button id="upgrade-first" class="option-btn hidden">Upgrade first launcher · $250</button>
                     <button type="button" class="option-btn" id="story-undo" hidden>Undo last order</button>
                     <div id="story-choices" hidden>
                         <button type="button" class="option-btn" id="story-mandate">Mandate</button>
@@ -668,6 +726,7 @@
                         </button>
                     </div>
                     <h3 id="national-title">NATIONAL UNITS</h3>
+                    <span id="grant-status"></span>
                     <div class="build-group" id="faction-build-group">
                         <button class="build-btn" data-type="SU">
                             <div class="shortcut-tag">F2</div>
@@ -840,6 +899,7 @@
             </div>
 
             <!-- PAUSE OVERLAY -->
+            <button id="stop-watch" class="hidden">Return to results</button>
             <div id="pause-overlay" class="hidden">
                 <div class="pause-text">PAUSED</div>
                 <p class="pause-sub">Press <span data-key-action="pause">P</span> to resume</p>
@@ -911,6 +971,16 @@
                 <button type="button" class="option-btn hidden" id="read-debrief">Read dispatch aloud</button>
                 <button id="export-replay" class="option-btn hidden">Save skirmish replay</button>
                 <button type="button" id="story-resume" class="option-btn hidden">Resume checkpoint</button>
+                <div id="review-tools" class="hidden">
+                    <p id="after-action"></p>
+                    <div>
+                        <button class="option-btn" id="retry-seed">Retry map</button
+                        ><button class="option-btn" id="swap-side">Swap starts</button
+                        ><button class="option-btn" id="watch-last">Watch highlight</button
+                        ><button class="option-btn" id="share-code">Copy opening</button
+                        ><button class="option-btn hidden" id="export-data">Match data</button>
+                    </div>
+                </div>
                 <button id="end-restart" class="play-button">
                     <span class="play-icon">&#9654;</span> RETURN TO COMMAND
                 </button>

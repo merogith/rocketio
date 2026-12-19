@@ -173,6 +173,7 @@ export function getEffectiveMapRadius(mapSize, playerCount) {
 }
 
 export const VICTORY_MODES = {
+ FERRY_RUN:{id:'ferry_run',name:'Ferry Run',desc:'Control the piers to win two crossings'},
     CONQUEST:      { id: 'conquest',      name: 'Conquest',      desc: 'Eliminate every enemy' },
     DOMINATION:    { id: 'domination',    name: 'Domination',    desc: 'Hold X% of land tiles', defaultPct: 0.60, options: [0.50, 0.60, 0.75] },
     REGIME_CHANGE: { id: 'regime_change', name: 'Regime Change', desc: 'Topple all enemy Governments' },

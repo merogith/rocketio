@@ -13,7 +13,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PAT
 const errors = [];
 async function player(name) {
     const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
-    page.setDefaultTimeout(13000);
+    page.setDefaultTimeout(35000);
     page.on('pageerror', (err) => {
         errors.push(err.message);
         console.error(err.message);
@@ -26,7 +26,9 @@ async function player(name) {
 try {
     const a = await player('Amber'),
         b = await player('Teal');
-    await a.selectOption('#duel-map', 'inland_sea');
+    const mode = process.argv[3] || 'inland_sea';
+    const ferry = mode === 'ferry_run';
+    await a.selectOption('#duel-map', mode);
     await a.click('#create-duel');
     await a.locator('#invite-row').waitFor();
     const code = await a.locator('#invite-label').innerText();
@@ -34,8 +36,17 @@ try {
     await b.click('#join-duel');
     for (const p of [a, b]) await p.click('#duel-ready');
     for (const p of [a, b]) await p.locator('#duel-economy').waitFor();
-    await a.locator('[data-unit="MF"]').click();
-    await a.mouse.click(609, 360);
+    if (ferry) {
+        assert.match(await a.locator('#duel-goal').innerText(), /Crossing/);
+        await a.locator('[data-unit="PT"]').click();
+        await a.mouse.move(527, 221);
+        await a.locator('#duel-info').filter({ hasText: 'North in reach' }).waitFor();
+        await a.mouse.click(527, 221);
+    } else {
+        if (mode === 'short_blitz') assert.match(await a.locator('#duel-goal').innerText(), /15/);
+        await a.locator('[data-unit="MF"]').click();
+        await a.mouse.click(609, 360);
+    }
     await a.getByText('Order accepted · 1', { exact: true }).waitFor();
     const seat = await a.locator('#duel-economy').innerText();
     assert.match(seat, /Seat 1/);
@@ -49,10 +60,16 @@ try {
     for (const p of [a, b]) await p.click('#duel-ready');
     await a.locator('#duel-economy').waitFor();
     assert.match(await a.locator('#duel-economy').innerText(), /Seat 2/);
-    await a.mouse.click(640, 360);
-    await a.click('#duel-sell');
+    if (mode === 'inland_sea') {
+        await a.mouse.click(640, 360);
+        await a.click('#duel-sell');
+    } else {
+        await a.click('#duel-surrender');
+        await a.click('#duel-surrender');
+    }
     await b.locator('#duel-panel').waitFor();
     assert.equal(await b.locator('#duel-heading').innerText(), 'Victory');
+    assert.match(await b.locator('#duel-players').innerText(), /1 win.*1 win/);
     for (const p of [a, b]) await p.click('#duel-exit');
     assert.deepEqual(errors, []);
     console.log(

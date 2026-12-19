@@ -170,6 +170,7 @@ function applyMission1(game, grid) {
     clearEnemyStructure(game, enemyId, 'AAS');
     clearEnemyStructure(game, enemyId, 'B');
     enemyGov = downgradeEnemyGovToLv1(game, enemyId) || enemyGov;
+    enemyGov.hp = enemyGov.maxHp = 136;
     if (pEnemy) pEnemy.missiles = 0;
 
     const rl0 = UNIT_STATS.RL.levels[0];
@@ -204,10 +205,8 @@ function applyMission1(game, grid) {
             r: slots[1].r,
             action: 'build_RL',
             label: 'Rocket Launcher (Lv1)',
-            questPrimary:
-                'TRAINING — **2/2** · Drop a **second Rocket Launcher** on the next pulsing hex — saturate the target.',
-            questHint:
-                'Two launchers fire alternately and your Missile Factory keeps them fed. Then wait — they auto-target the enemy **Government**.',
+            questPrimary: 'Choose a second launcher on the pulsing hex or upgrade the first one.',
+            questHint: 'Two launchers fire together. One upgraded launcher hits harder with fewer missiles.',
         },
     ];
     game.campaign.buildTutorial = {

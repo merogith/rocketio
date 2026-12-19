@@ -16,9 +16,15 @@ Open **Field guide** to compare all 24 choices for your nation. Use **Guide** du
 
 The [GitHub Pages site](https://merogith.github.io/rocketio/) may serve an earlier build. Use the artifacts on the latest successful CI run for the tested revision.
 
+## Channel update
+
+**Ferry Run** is a short two-player match. Open Custom Skirmish, pick a rival nation and enable **Plan first**. Use **Secure harbor** to find a Port site. Put one pier in range, protect your Port and decide when to contest the second. Both sides fire and intercept automatically.
+
+See [the play guide and balance results](docs/CHANNEL.md) for shared opening codes, repeating a match, optional local diagnostics and the test limits.
+
 ## Private online playtest
 
-Extract **RocketIO-rooms** and run `node server/index.js` with Node 20 or later. Open http://127.0.0.1:4179/ and choose **Private 1v1**. One player shares the invite and both players ready up. Two maps, one-hour Regime Change, fixed speed, a 30-second reconnect allowance per seat and rematches with sides reversed are available. See [running a trusted LAN or HTTPS host](docs/ROOMS.md). Static hosts support solo play. All nations are available for comparative testing.
+Extract **RocketIO-rooms** and run `node server/index.js` with Node 20 or later. Open http://127.0.0.1:4179/ and choose **Private 1v1**. One player shares the invite and both players ready up. Choose Regime Change, Blitz 15 or Ferry Run. Games run at fixed speed with a 30-second reconnect allowance per seat. Rematches reverse sides and show the two-game score. See [running a trusted LAN or HTTPS host](docs/ROOMS.md). Static hosts support solo play. All nations are available for comparative testing.
 
 For the engineering behind the game, see the [balance methodology](docs/BALANCE.md), [paired results](docs/PLAYTEST_RESULTS.md) and [headless simulation test](tests/smoke.test.js). They show how I compared unit efficiency within each role, corrected an outlier, and added a regression check for future changes.
 
@@ -34,7 +40,7 @@ For a first launch without internet access, build on a connected machine and run
 
 - **14 playable factions**, each with 5 faction-unique units (70 total) layered on a shared 19-structure tech tree — economy, defense, offense, ground, and navy.
 - **Doctrine-driven AI** with distinct personalities (Aggressor, Turtle, Bomber, Economist, Raider, Swarm, and more) that reads your composition and shifts phases from expansion to domination.
-- **Five victory modes** — Conquest, Domination, Regime Change, Blitz, and Last Stand — with adjustable parameters.
+- **Six victory modes** include Conquest, Domination, Regime Change, Blitz, Last Stand and Ferry Run.
 - **Real missile economy** — factories produce missiles, launchers consume them, and anti-air batteries intercept incoming volleys. Supply, not just gold, gates your offense.
 - **Procedural everything** — hex terrain (gradient-noise continents, archipelagos, inland seas) plus hand-authored coastlines (Mediterranean, British Isles, Japan, Caribbean); ZzFX sound effects and an adaptive WebAudio score that tightens with on-screen threat.
 - **Fog of war** with a remembered last-known-enemy layer, draggable/collapsible HUD panels, ten playable chapters, a full tutorial and optional local speech for dispatches.

@@ -1,3 +1,4 @@
+import { SFX } from '../render/sfx.js';
 // The transcript is always available. Offer speech only for installed local voices.
 let current;
 function localVoice() {
@@ -7,6 +8,7 @@ export function stopReading() {
     if (!current) return;
     const { button, label } = current;
     current = null;
+    SFX.duck(false);
     button.textContent = label;
     globalThis.speechSynthesis?.cancel();
 }
@@ -32,10 +34,12 @@ export function offerReading(button, transcript) {
         line.onend = line.onerror = () => {
             if (current?.line === line) {
                 current = null;
+                SFX.duck(false);
                 button.textContent = label;
             }
         };
         button.textContent = 'Stop reading';
+        SFX.duck(true);
         synth.speak(line);
     };
 }

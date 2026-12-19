@@ -28,6 +28,7 @@
 //         j. Demolish              — reclaim gold from trapped/redundant structures
 // ============================================================================
 
+import { planFor, tryPlan, nationalSite, threatRole } from './plans.js';
 import { UNIT_STATS, AI_DOCTRINES, GAME_CONFIG, DIPLOMACY } from '../core/constants.js';
 import { getFaction } from '../data/factions.js';
 import { OPENINGS } from '../data/openings.js';
@@ -621,7 +622,7 @@ function buildSnapshot(game, p, shared) {
 
     const visibleEnemyTypeCounts = {};
     for (const e of visibleEnemies) {
-        const typ = e.structure.type;
+        const typ = threatRole(e.structure);
         visibleEnemyTypeCounts[typ] = (visibleEnemyTypeCounts[typ] || 0) + 1;
     }
 
@@ -724,7 +725,15 @@ export function updateAI(game, time) {
 
         const params = aiParams(game);
         const baseDelay = phase >= PHASES.PRESSURE ? 260 : 420;
-        const tickMult = game._difficulty?.tickMult ?? 1;
+        const tickMult =
+            (game._difficulty?.tickMult ?? 1) *
+            (game.victoryConfig.mode === 'last_stand'
+                ? game.gameTime % 60000 >= 45000
+                    ? 0.78
+                    : game.gameTime % 60000 < 15000
+                      ? 1.22
+                      : 1
+                : 1);
         p.nextAiAction = time + (baseDelay + game.aiRandom() * 260) * tickMult;
 
         let actions = phase >= PHASES.DOMINATE ? 4 : phase >= PHASES.PRESSURE ? 3 : 2;
@@ -878,21 +887,7 @@ export function tryNationalOpening(game, p, snap, time) {
         if (count === 1) p.nextNational = time + 500;
         return false;
     }
-    let best = null,
-        score = -Infinity;
-    for (const t of snap.emptyOwn) {
-        if (!game.buildPreview(t, type, p.id).ok) continue;
-        const hub = snap.ownByType.MF?.[0] ?? snap.ownByType.G?.[0];
-        const distance = hub ? Hex.distance(t, hub) : 0;
-        const utility = slot === 'ECO' || slot === 'DEF';
-        let value = utility ? -distance : distance;
-        if (type === 'IDN_ECO') value += game.grid.getTilesInRadius(t, 3).filter((x) => !x.buildable).length;
-        if (type === 'JPN_GND') value += game._countFriendlyAdjTiles(t, p.id);
-        if (value > score) {
-            best = t;
-            score = value;
-        }
-    }
+    const best = nationalSite(game, p, snap, type);
     if (!best || !game.buildStructure(best, type, p.id)) return false;
     p.nationalCount = count + 1;
     p.nextNational = time + 22000;
@@ -915,6 +910,7 @@ function runAITick(game, p, time) {
     if (p._lastTileCount == null) p._lastTileCount = p.tileCount;
     const tileLoss = p._lastTileCount - p.tileCount;
 
+    planFor(p);
     if (tryNationalOpening(game, p, snap, time)) return goto_done(p);
     // Without a short saving window the normal build order spends the entire
     // income on cheap units before the second national purchase is due.
@@ -923,6 +919,15 @@ function runAITick(game, p, time) {
         return goto_done(p);
     }
     // Opening build order for first ~60s — deterministic ramp-up
+    if (
+        !game.training &&
+        !game.campaign &&
+        time >= p.plan.next &&
+        snap.ownByType.G?.some((t) => t.hp < t.maxHp * 0.5) &&
+        tryEmergencyDefense(game, p, snap, tileLoss)
+    )
+        return goto_done(p);
+    if (tryPlan(game, p, snap, time)) return goto_done(p);
     if (tryOpeningBuildOrder(game, p, snap, shared, phase)) {
         goto_done(p);
         return;
@@ -1180,19 +1185,19 @@ function tryCounterPlay(game, p, snap) {
     const ec = snap.visibleEnemyTypeCounts || {};
     const countNear = (t) => ec[t] || 0;
     const enemyTypeNearMe = {};
-    for (const ft of snap.frontier) {
-        for (const en of snap.visibleEnemies) {
-            const d = Hex.distance(ft, en);
-            if (d > 8) continue;
-            const t = en.structure.type;
-            enemyTypeNearMe[t] = (enemyTypeNearMe[t] || 0) + 1;
-        }
+    for (const en of snap.visibleEnemies) {
+        if (!snap.frontier.some((ft) => Hex.distance(ft, en) <= 8)) continue;
+        const t = threatRole(en.structure);
+        enemyTypeNearMe[t] = (enemyTypeNearMe[t] || 0) + 1;
     }
     const nearCnt = (t) => enemyTypeNearMe[t] || 0;
 
-    const myAAS = snap.ownByType.AAS?.length || 0;
+    const myAAS =
+        (snap.ownByType.AAS?.length || 0) +
+        snap.structures.filter((t) => t.structure.type !== 'AAS' && t.structure.stats.rechargeInterval).length;
     const myB = snap.ownByType.B?.length || 0;
-    const myD = (snap.ownByType.D?.length || 0) + (snap.ownByType.SU?.length || 0);
+    const myD =
+        (snap.ownByType.D?.length || 0) + (snap.ownByType.SU?.filter((t) => t.structure.stats.damage).length || 0);
 
     const enemyAASV = countNear('AAS');
     const enemyShotV = countNear('RL') + countNear('AB');
@@ -1229,7 +1234,7 @@ function tryCounterPlay(game, p, snap) {
     }
 
     // Heavy drone presence → AAS (proportional response)
-    const enemyDrones = (enemyTypeNearMe.D || 0) + (enemyTypeNearMe.SU || 0) + countNear('D') + countNear('SU');
+    const enemyDrones = countNear('D') + countNear('SU');
     if (enemyDrones >= 2 && myAAS < Math.ceil(enemyDrones / 2) && canAffordType(p, 'AAS')) {
         const spot = pickDirectionalFrontierSpot(
             game,
@@ -1730,7 +1735,14 @@ function tryStrategicBuild(game, p, snap, shared, phase, doctrine) {
         }
 
         for (const t of Object.keys(w)) {
-            if (!canAffordType(p, t)) delete w[t];
+            const limit = doctrine.playstyle === 'defend' ? 3 : 2;
+            if (
+                !canAffordType(p, t) ||
+                ((t === 'D' || t === 'AAS') &&
+                    have(t) >= limit &&
+                    p.gold < ((Math.floor(p._aiGameTime / 4000) + p.id) % 3 === 0 ? 215 : 305))
+            )
+                delete w[t];
         }
         if (Object.keys(w).length === 0) {
             return tryExpandWithMilitia(game, p, snap, phase, shared);

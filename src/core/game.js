@@ -1,3 +1,5 @@
+import { event as reviewEvent } from './review.js';
+import { newCrossing, refreshPiers, scoreCrossing } from './ferry.js';
 import { unitLevel } from './unitLevel.js';
 import { formation } from './../data/formations.js';
 // ============================================================================
@@ -667,7 +669,10 @@ export class Game {
         this.paused = false;
 
         if (victoryConfig) this.victoryConfig = victoryConfig;
-        if (this.victoryConfig.mode === 'last_stand') this.diplomacyEnabled = false;
+        this.ferry = this.victoryConfig.mode === 'ferry_run' ? newCrossing() : null;
+        if (this.ferry && (playerCount !== 2 || this.grid.style !== 'ferry_run'))
+            throw new Error('Choose the channel map for Ferry Run');
+        if (this.victoryConfig.mode === 'last_stand' || this.ferry) this.diplomacyEnabled = false;
 
         const diff = DIFFICULTY[this.aiDifficulty] || DIFFICULTY.normal;
         this._difficulty = diff;
@@ -726,6 +731,9 @@ export class Game {
             this.metPlayers[i] = new Set();
         }
 
+        if (opt.balanced) this.grid.balanceStarts();
+        this.swap = !!opt.swap;
+        if (this.swap) this.grid.starts.reverse();
         const starts = this.grid.findSpawnPoints(playerCount);
         const reserved = new Set();
         const pairs = starts.map((start) => [
@@ -1355,7 +1363,7 @@ export class Game {
     }
 
     setDiplomacyEnabled(enabled) {
-        if (this.victoryConfig.mode === 'last_stand') return;
+        if (this.victoryConfig.mode === 'last_stand' || this.ferry) return;
         this.diplomacyEnabled = !!enabled;
         if (!this.diplomacyEnabled) this.resetAllRelations();
     }
@@ -1499,6 +1507,73 @@ export class Game {
         return { average: units / scale, next, remainder: total - next * scale };
     }
 
+    fireStatus(tile) {
+        const s = tile.structure,
+            p = this.players[tile.owner - 1],
+            stats = s?.stats;
+        if (!s) return '';
+        if (tile.contested && !(s.type === 'M' && s.level === 2)) return 'Contested · operations suspended';
+        if (!stats.damage && !stats.rechargeInterval && !stats.lifetimeShots) return '';
+        const left =
+            (tile.lastAction || 0) + (stats.interval || stats.rechargeInterval) * this.effFor(tile) - this.gameTime;
+        if (stats.lifetimeShots != null)
+            return 'Magazine ' + (s.charge || 0) + '/' + stats.lifetimeShots + ' · no reload';
+        if (stats.rechargeInterval)
+            return (
+                'Charges ' +
+                (s.charge || 0) +
+                '/' +
+                this.chargeCapacity(tile) +
+                (stats.lifetimeShots
+                    ? ' · finite magazine'
+                    : s.charge >= this.chargeCapacity(tile)
+                      ? ' · full'
+                      : ' · +' + (stats.missilesRecharged || 1) + ' in ' + Math.ceil(Math.max(0, left) / 1000) + 's')
+            );
+        if (stats.preStock != null && s._preStockUsed >= stats.preStock) return 'Magazine spent';
+        const stealth =
+            s.type === 'AB' &&
+            s.level === 2 &&
+            (s.progress || 0) + Math.round(100 * GAME_CONFIG.AB_L3_STEALTH_CHANCE) >= 100;
+        const cost = stealth ? GAME_CONFIG.AB_L3_STEALTH_MISSILES : stats.missilesPerShot || 0;
+        if (p.missiles < cost) return 'Need ' + cost + (cost === 1 ? ' missile' : ' missiles');
+        if (stats.goldPerShot > p.gold) return 'Need $' + stats.goldPerShot + ' to fire';
+        const range = this.displayRange(tile);
+        this._ensureIndex();
+        const enemies = this._structureTiles.filter((t) => this.canTarget(tile, t, Infinity));
+        if (!enemies.length) return 'No enemy in sight · scout the frontier';
+        if (!enemies.some((t) => Hex.distance(t, tile) <= range))
+            return (
+                'Out of range · closest visible target ' +
+                Math.min(...enemies.map((t) => Hex.distance(t, tile))) +
+                ' hexes away'
+            );
+        const focus = s.target && this.grid.getTile(s.target.q, s.target.r);
+        const target = focus && this.canTarget(tile, focus, range) ? focus : this.autoTarget(tile, range);
+        if (!target) {
+            const incoming = this._incomingFor(tile.owner);
+            const near = enemies.find((t) => incoming.has(t) && Hex.distance(t, tile) <= range);
+            if (!near) return 'Holding fire';
+            const { count, damage } = incoming.get(near);
+            return (
+                'Holding · ' +
+                count +
+                ' shots in flight · ' +
+                Math.round(damage) +
+                ' damage vs ' +
+                Math.ceil(near.hp) +
+                ' HP' +
+                (count >= GAME_CONFIG.AUTO_INBOUND_LIMIT ? ' · limit reached' : '')
+            );
+        }
+        return (
+            (tile.buildCooldownUntil > this.gameTime ? 'Arming' : left > 0 ? 'Reload' : 'Ready') +
+            (left > 0 ? ' · ' + (left / 1000).toFixed(1) + 's' : '') +
+            ' · ' +
+            Hex.distance(tile, target) +
+            ' hexes to target'
+        );
+    }
     _minimumMissiles(s) {
         const cost = s.stats.missilesPerShot;
         return s.type === 'AB' && s.level === 2 ? Math.min(GAME_CONFIG.AB_L3_STEALTH_MISSILES, cost) : cost;
@@ -1791,7 +1866,13 @@ export class Game {
     // Play SFX only if the firing tile is within human's vision, so the
     // player doesn't hear stuff happening under fog.
     _fireSfx(tile, presetName) {
-        if (this._humanSees(tile)) SFX.play(presetName);
+        if (!this._humanSees(tile)) return;
+        // Keep a rapid cluster in the same sector from obscuring an interception cue.
+        const sector = Math.sign(tile.q) + ',' + Math.sign(tile.r);
+        this._launchAudio ??= new Map();
+        if (this.gameTime - (this._launchAudio.get(sector) ?? -Infinity) < 130) return;
+        this._launchAudio.set(sector, this.gameTime);
+        SFX.play(presetName);
     }
 
     // ========================================================================
@@ -2422,6 +2503,7 @@ export class Game {
         if (fromTile?.structure && this._inFriendlyL3BarracksCommandAura(fromTile, atkOwner)) {
             dmg *= GAME_CONFIG.BARRACKS_L3_COMMAND_OUT_MULT;
         }
+        if (this.review && atkOwner === this.humanId) reviewEvent(this, 'shot', fromTile, Math.round(dmg));
         this.projectiles.push({
             type: opts.type,
             owner: atkOwner,
@@ -2498,6 +2580,12 @@ export class Game {
             if (dist < 5) {
                 this._removeIncomingHumanThreat(p);
                 this.projectiles.splice(i, 1);
+                if (
+                    this.review &&
+                    p.owner === this.humanId &&
+                    !this.grid.getTile(p.targetQR.q, p.targetQR.r)?.structure
+                )
+                    reviewEvent(this, 'empty', p.targetQR, Math.round(p.damage));
                 this.impact(p);
             } else {
                 if (p.trail) {
@@ -2608,6 +2696,22 @@ export class Game {
                 }
             }
             best.structure.charge--;
+            const empty = !best.structure.charge,
+                own = best.owner === this.humanId;
+            if (
+                own ||
+                (this.humanId &&
+                    this.isVisibleTo(best, this.humanId) &&
+                    this.isVisibleTo(this.grid.pixelToHex(proj.x, proj.y), this.humanId))
+            ) {
+                this.pushEvent({ kind: 'block', q: best.q, r: best.r, x: proj.x, y: proj.y, t: this.gameTime, empty });
+                if (empty) SFX.play('empty');
+                if (own) reviewEvent(this, empty ? 'breach' : 'block', best, Math.round(proj.damage));
+                else if (empty && proj.owner === this.humanId) reviewEvent(this, 'drain', best);
+            }
+            if (best.structure.type === 'SU')
+                this.players[best.owner - 1].stats.signatureBlocks =
+                    (this.players[best.owner - 1].stats.signatureBlocks || 0) + 1;
             const interceptor = best.owner ? this.players[best.owner - 1] : null;
             if (interceptor?.stats) interceptor.stats.missilesIntercepted++;
             // ITA SAMP/T reflect-intercept: chance to return-fire at the source for a fraction of the original damage.
@@ -2747,6 +2851,7 @@ export class Game {
     _applyDamage(proj, tile, dmg, area = false) {
         if (!tile?.structure || !tile.owner || tile.owner === proj.owner || this.areAllied(tile.owner, proj.owner))
             return;
+        const beforeProtection = dmg;
         if (this._inFriendlyL3BarracksCommandAura(tile, tile.owner)) {
             dmg *= GAME_CONFIG.BARRACKS_L3_COMMAND_IN_MULT;
         }
@@ -2770,11 +2875,15 @@ export class Game {
             dmg *= 0.75;
         dmg *= this.getPlayerModsForOwner(tile.owner).takenMult ?? 1;
         dmg *= this._formationMult(tile, 'armor');
+        if (this.review?.metrics && tile.owner === this.humanId && dmg < beforeProtection)
+            reviewEvent(this, 'mitigated', tile, Math.round(beforeProtection - dmg));
         tile.hp -= dmg;
         tile.lastDamageTime = this.gameTime;
 
         const attacker = this.players[proj.owner - 1];
         const defender = this.players[tile.owner - 1];
+        if (this.review && proj.owner === this.humanId && this.isVisibleTo(tile, this.humanId))
+            reviewEvent(this, area ? 'splash' : 'hit', tile, Math.round(Math.min(dmg, tile.hp + dmg)));
         if (attacker) attacker.stats.damageDealt += dmg;
         if (defender) defender.stats.damageTaken += dmg;
 
@@ -3117,6 +3226,7 @@ export class Game {
             return reject('National units are available in skirmish');
         if (!free && isFactionUnit(type) && FACTION_UNIT_STATS[type].factionCode !== getFaction(p.factionId).code)
             return reject('This unit belongs to another nation');
+        if (tile.lamp) return reject('Supply a pier from a coastal Port');
         if (tile.contested) return reject('Tile is contested');
         if (tile.structure) return reject('That hex already has a structure');
         if (NAVY_BUILD_TYPES.has(type)) {
@@ -3306,6 +3416,13 @@ export class Game {
                 );
             }
 
+            if (this.review && !isDemolish) {
+                if (tile.owner === this.humanId) {
+                    if (t === 'RL') this.review.launcherLost = true;
+                    reviewEvent(this, 'loss', tile);
+                } else if (attackerId === this.humanId && this.isVisibleTo(tile, this.humanId))
+                    reviewEvent(this, 'destroy', tile);
+            }
             if (p && !isDemolish) p.stats.structuresLost++;
             if (attackerId && attackerId !== tile.owner) {
                 const attacker = this.players[attackerId - 1];
@@ -3374,6 +3491,10 @@ export class Game {
         const prevLevelStats = def.levels[tile.structure.level];
 
         tile.structure.level++;
+        if (tile.owner === this.humanId) {
+            reviewEvent(this, 'upgrade', tile, upgradeCost);
+            if (tile.structure.level === 2) this.pushEvent({ kind: 'elite', q: tile.q, r: tile.r, t: this.gameTime });
+        }
         tile.structure.stats = { ...nextLevel };
         if (nextLevel.lifetimeShots != null) {
             const used = prevLevelStats.lifetimeShots - tile.structure.charge;
@@ -3511,7 +3632,7 @@ export class Game {
             }
             const isTied = secondScore > 0 && (bestScore - secondScore) / bestScore < GAME_CONFIG.CONTESTED_EPSILON;
             // A structure can retain its owner after territorial control has changed.
-            if (this.campaign?.objective) tile.influenceOwner = bestScore > 0 && !isTied ? best : null;
+            if (this.campaign?.objective || this.ferry) tile.influenceOwner = bestScore > 0 && !isTied ? best : null;
             if (bestScore <= 0) {
                 tile.owner = tile.structure ? tile.owner : null;
                 tile.contested = false;
@@ -3528,6 +3649,10 @@ export class Game {
 
         this._refreshLinks();
         this.campaign?.objective?.onBorders();
+        if (this.ferry) {
+            this._ensureIndex();
+            refreshPiers(this);
+        }
         if (this._hasFlagships) this._refreshFlagships();
         const bt = this.campaign?.buildTutorial;
         if (bt?.active && Array.isArray(bt.seedHexes)) {
@@ -3565,7 +3690,10 @@ export class Game {
             const hasGov = (this._govCount[p.id - 1] || 0) > 0;
             if (
                 !hasGov &&
-                (p.tileCount === 0 || mode === 'regime_change' || (mode === 'last_stand' && p.id === this.humanId))
+                (p.tileCount === 0 ||
+                    this.ferry ||
+                    mode === 'regime_change' ||
+                    (mode === 'last_stand' && p.id === this.humanId))
             )
                 this.defeated.add(p.id);
         }
@@ -3586,6 +3714,10 @@ export class Game {
             return;
         }
 
+        if (this.ferry) {
+            scoreCrossing(this);
+            return;
+        }
         // A sole surviving Government already wins via elimination above.
         if (mode === 'domination' || mode === 'blitz') {
             const needed =

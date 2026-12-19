@@ -432,6 +432,7 @@ function markShoreIncomeFromLand(tiles, maxD = 3) {
 export class HexGrid {
     constructor(radius, hexSize, style = 'pangaea', playerCount = 4, seed = null) {
         if (isRealWorldMap(style)) radius = parseTemplate(REAL_WORLD_MAPS[style].rows).naturalRadius;
+        this.style = style;
         this.radius = radius;
         this.hexSize = hexSize;
         this.tiles = new Map();
@@ -477,7 +478,13 @@ export class HexGrid {
                 tile.buildable = true;
             }
 
-            if (isRealWorldMap(style)) {
+            if (style === 'ferry_run') {
+                if (playerCount !== 2 || radius !== 18) throw new Error('Ferry Run needs two seats on the channel map');
+                for (const t of this.tiles.values()) {
+                    t.buildable = Math.abs(t.q + t.r / 2) >= 3;
+                    t.lamp = !t.buildable && 2 * t.q + t.r === 0 && [0, 6, -6].includes(t.r);
+                }
+            } else if (isRealWorldMap(style)) {
                 carveFromTemplate(this.tiles, REAL_WORLD_MAPS[style]);
             } else {
                 // A failed procedural roll must never become a partial match.
@@ -506,7 +513,10 @@ export class HexGrid {
 
             this.landTileCount = this.islands.reduce((n, island) => n + island.length, 0);
             assignTerrain(this.tiles, rng, radius);
-            this.starts = this._planStarts(playerCount);
+            this.starts =
+                style === 'ferry_run'
+                    ? [-1, 1].map((s) => ({ q: s * 9, r: 0, factory: { q: s * 10, r: 0 } }))
+                    : this._planStarts(playerCount);
             if (this.starts.length === playerCount) return;
             if (isRealWorldMap(style)) break;
         }
@@ -550,6 +560,59 @@ export class HexGrid {
         return s;
     }
 
+    // Estimate income after competing capitals split the shared cells. Tied cells belong to neither.
+    startRates(starts = this.starts) {
+        const level = GAME_CONFIG.STARTER_GOV_LEVEL,
+            r = UNIT_STATS.G.levels[level].radius;
+        return starts.map((a, i) => {
+            let total = 0;
+            for (const x of this.getTilesInRadius(a, r)) {
+                if (!x.buildable && !x.shoreIncome) continue;
+                const d = Hex.distance(a, x);
+                if (!starts.some((b, j) => i !== j && Hex.distance(x, b) <= d)) total += govGoldForDistance(level, d);
+            }
+            return total;
+        });
+    }
+    balanceStarts() {
+        if (this.balanced || this.style === 'ferry_run') return;
+        this.balanced = true;
+        const starts = this.starts;
+        const quality = () => {
+            const rates = this.startRates(),
+                hi = Math.max(...rates),
+                lo = Math.min(...rates);
+            return lo / Math.max(0.01, hi) + lo * 0.003;
+        };
+        let best = quality();
+        for (let pass = 0; pass < 2; pass++) {
+            const rates = this.startRates();
+            if (Math.max(...rates) <= 1.09 * Math.min(...rates)) break;
+            for (let i = 0; i < starts.length; i++) {
+                const old = starts[i];
+                let pick = old;
+                for (const t of this.getTilesInRadius(old, 2)) {
+                    if (
+                        !t.buildable ||
+                        starts.some(
+                            (s, j) => j !== i && Hex.distance(t, s) < Math.max(4, Math.min(14, Hex.distance(old, s)))
+                        ) ||
+                        this.countBuildableInGovDisk(t, 9) * 2 >= this.landTileCount
+                    )
+                        continue;
+                    const factory = new Hex(t.q, t.r).getNeighbors().find((h) => this.getTile(h.q, h.r)?.buildable);
+                    if (!factory) continue;
+                    starts[i] = { q: t.q, r: t.r, factory };
+                    const value = quality();
+                    if (value > best + 0.0001) {
+                        best = value;
+                        pick = starts[i];
+                    }
+                }
+                starts[i] = pick;
+            }
+        }
+    }
     findSpawnPoints(playerCount) {
         return playerCount === this.starts.length ? this.starts : this._planStarts(playerCount);
     }

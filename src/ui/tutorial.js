@@ -33,9 +33,11 @@ ${step('MF', 'Upgrade a unit', 'Select a unit and press ' + key('upgrade') + ' t
 ${step('BUNK', 'Move a defensive line', 'Sell with ' + key('demolish') + ' to recover ' + Math.round(C.DEMOLISH_REFUND_MULT * 100) + '% of your investment. Build a replacement before the enemy arrives.')}
 ${tip('Hover a build button for its purpose and placement. Search the Field guide to compare all three levels.')}`,
     `<h3>Choose how to win</h3>
-${step('G', 'Conquest', 'Defeat the other players. Keep at least one Government standing.')}
+${step('G', 'Conquest', 'A nation falls when it has no Government and no territory left. Rebuild on friendly land. If all survivors are at peace they share victory.')}
 ${step('B', 'Domination', 'Control the chosen share of the map’s land.')}
 ${step('AB', 'Regime Change', 'Destroy every enemy Government.')}
+${step('PT', 'Ferry Run', 'Supply North or South with a Port. Earn a second per uncontested pier each second. Most time at each minute wins a crossing. First to two wins. Tied rounds give no points. If tied after three, hold Channel for ten uninterrupted seconds in 45 or draw. Losing your last Government ends the match.')}
+${step('RC', 'Planning', 'Plan first freezes both sides. Choose up to three purchases, undo or start at any time. H centers your capital. Fair starts tries up to six maps. Paste an opening code to try its first three builds where legal.')}
 ${step('RL', 'Blitz', 'Be first to destroy the required number of enemy structures.')}
 ${step('BUNK', 'Last Stand', 'Hold out against the other players.')}
 ${tip('Pause with ' + key('pause') + ', jump to the last hit with ' + key('center_last_hit') + ' and open the combat log with ' + key('toggle_log') + '. Change shortcuts in Settings.')}`,
