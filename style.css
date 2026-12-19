@@ -1832,24 +1832,53 @@ h3 {
     margin-left: auto;
 }
 
-.settings-option-block {
-    padding: 6px 0;
+.battle-settings {
     font-family: var(--font-ui);
-    font-size: 0.85rem;
-    color: rgba(255, 255, 255, 0.7);
+    padding: 14px;
+    background: #081e2b;
+    border: 1px solid #335361;
+    border-radius: 6px;
 }
-.settings-inline-label {
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.85);
-}
-.settings-projectile-row {
+.battle-settings .option-row {
+    display: flex;
     flex-wrap: wrap;
     gap: 6px;
 }
-.settings-projectile-row .option-btn {
+.battle-settings .option-btn {
+    flex: 1 1 auto;
+    font-size: 0.89rem;
+    padding: 7px 8px;
     min-width: 52px;
-    font-size: 0.78rem;
-    padding: 6px 10px;
+}
+.battle-settings p {
+    color: #b6d2d7;
+    font-size: 0.92rem;
+    line-height: 1.35;
+    margin: 10px 0 0;
+}
+.battle-settings h4 {
+    font-size: 1rem;
+    color: #ffdf9c;
+    margin: 12px 0 8px;
+    border-top: 1px solid #335361;
+    padding-top: 12px;
+}
+.effect-checks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(158px, 100%), 1fr));
+    margin-top: 8px;
+}
+.effect-checks .toggle-row {
+    font-size: 0.94rem;
+    color: #e4f6ff;
+}
+.effect-checks label:has(:disabled) {
+    color: #90adb4;
+    cursor: default;
+}
+.battle-settings button:focus-visible {
+    outline: 2px solid #ffdf9c;
+    outline-offset: 2px;
 }
 
 /* SUB PICKER */
@@ -2461,6 +2490,12 @@ h3 {
     to {
         transform: rotate(360deg);
     }
+}
+body.minimal-effects #app *,
+body.minimal-effects #app *::before,
+body.minimal-effects #app *::after {
+    animation: none !important;
+    transition: none !important;
 }
 @media (prefers-reduced-motion: reduce) {
     *,

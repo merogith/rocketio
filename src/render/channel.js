@@ -162,16 +162,19 @@ export function drawChannel(view, g) {
         if (s.type === 'ICBM' && t.buildCooldownUntil > g.gameTime)
             label(x, y + size + 9, 'Arming ' + Math.ceil((t.buildCooldownUntil - g.gameTime) / 1000) + 's');
     }
+    let flashes = view.budget.particles ? (view.budget.light ? 3 : 10) : 0;
     for (const ev of g.events) {
         if (ev.kind === 'elite' && g.gameTime - ev.t < 1300) {
             const { x, y } = at(ev);
             label(x, y - 27, 'LEVEL 3', '#70ffca');
         }
-        if (ev.kind !== 'block') continue;
+        if (!flashes || ev.kind !== 'block') continue;
         const age = (g.gameTime - ev.t) / 440;
         if (age >= 1) continue;
-        c.globalAlpha = 1 - age;
         const p = camera.worldToScreen(ev.x, ev.y, w, h);
+        if (p.x < 0 || p.y < 0 || p.x > w || p.y > h) continue;
+        flashes--;
+        c.globalAlpha = 1 - age;
         line(at(ev), p, ev.empty ? '#ffcb71' : '#91f7ef', 1.8);
         for (let i = 0; i < 6; i++) {
             const a = (i * Math.PI) / 3;
@@ -180,8 +183,11 @@ export function drawChannel(view, g) {
         }
         c.globalAlpha = 1;
     }
-    for (const { shot, count } of view.groups?.values() || []) {
-        if (count < 4) continue;
+    let labels = view.budget.minimal ? 0 : view.budget.light ? 4 : 10;
+    for (const { shot, count, drawn } of view.groups?.values() || []) {
+        if (!labels) break;
+        if (!drawn || count < 4) continue;
+        labels--;
         const { x, y } = camera.worldToScreen(shot.x, shot.y, w, h);
         label(x + 12, y - 11, '×' + count);
     }

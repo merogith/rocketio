@@ -566,16 +566,20 @@ export const DEFAULT_SETTINGS = {
     musicEnabled: true,
     sfxVolume: 0.7,
     musicVolume: 0.7,
-    /** Visual-only cap: low / medium / high, or unlimited (no culling). */
+    effects: 'auto',
+    projectileTrails: true,
+    combatParticles: true,
+    idleAnimations: true,
+    /** Visual-only cap for shots in the viewport. */
     projectileVisual: 'medium',
 };
 
 /** Renderer-only limits; simulation keeps all projectiles. */
 export const PROJECTILE_VISUAL_PRESETS = {
     none: { global: 0, perTargetType: 0 },
-    low: { global: 45, perTargetType: 2 },
-    medium: { global: 100, perTargetType: 3 },
-    high: { global: 180, perTargetType: 5 },
+    low: { global: 16, perTargetType: 1 },
+    medium: { global: 48, perTargetType: 2 },
+    high: { global: 100, perTargetType: 4 },
     unlimited: null,
 };
 

@@ -192,8 +192,9 @@ export function initDuel() {
         camera.scale = 0.62;
         center();
         renderer = new Renderer(canvas, grid, camera);
+        Object.assign(renderer.settings, Input.visualSettings());
         renderer.settings.screenShake = false;
-        renderer.settings.contrast = !!Input.getSetting('contrast-rings');
+
         const cards = el('duel-cards');
         cards.replaceChildren();
         const f = FACTIONS[game.players[state.seat - 1].factionId];
@@ -381,8 +382,12 @@ export function initDuel() {
         if (!renderer || !state?.self) return;
         renderer.render(game);
         const ctx = renderer.ctx;
+        let remaining = renderer.budget.shots;
         for (const [x, y, owner] of state.effects) {
+            if (!remaining) break;
             const pt = camera.worldToScreen(x, y, canvas.width, canvas.height);
+            if (pt.x < 0 || pt.y < 0 || pt.x > canvas.width || pt.y > canvas.height) continue;
+            remaining--;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
             ctx.fillStyle = owner === state.seat ? '#79f8ff' : '#ffb760';
